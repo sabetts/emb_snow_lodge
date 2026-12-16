@@ -2,7 +2,7 @@
 const App = {
   started: false, keys: {}, mouseR: false, mouseL: false, dragging: false, sprint: false, lastFwdTap: 0, lastFwdKey: '', lastT: 0, lastDesktopT: 0, cross: null,
   hands: null, view: null, idle: false, hintTimer: 0,
-  xr: { active: false, session: null, refSpace: null, layer: null, yOff: 0, last: 0, turnCd: 0 },
+  xr: { active: false, session: null, refSpace: null, layer: null, yOff: 0, last: 0, turnCd: 0, helpT: 0, helpAlpha: 0 },
 };
 const _lp = new Float32Array(48), _lc = new Float32Array(36), _clear = [0, 0, 0, 1];
 
@@ -137,9 +137,21 @@ function beginPlay() {
   try { startAudio(); } catch (e) { console.warn('audio init failed', e); }
   App.ui.dot.style.display = 'block'; App.cross = null; App.ui.dot.className = '';
   App.sprint = false; App.mouseR = false; App.mouseL = false;
-  App.ui.hint.textContent = 'WASD move · double-tap W run · MOUSE look · HOLD RIGHT-CLICK/E grab · LEFT-CLICK trigger/tip · Q left hand · SPACE raise to sip · WHEEL push/pull';
-  App.ui.hint.style.display = ''; App.ui.hint.classList.remove('fade');
-  clearTimeout(App.hintTimer); App.hintTimer = setTimeout(() => App.ui.hint.classList.add('fade'), 11000);
+  setHintMode();
+}
+function setHintMode() {
+  const hint = App.ui && App.ui.hint;
+  if (!hint) return;
+  clearTimeout(App.hintTimer);
+  if (App.xr.active) {
+    hint.textContent = '';
+    hint.style.display = 'none';
+    return;
+  }
+  hint.textContent = HELP_DESKTOP;
+  hint.style.display = '';
+  hint.classList.remove('fade');
+  App.hintTimer = setTimeout(() => hint.classList.add('fade'), 11000);
 }
 function startAudio() {
   const sfx = App.sfx;
@@ -282,22 +294,25 @@ async function enterVR() {
     session.updateRenderState({ baseLayer: layer });
     try { refSpace = await session.requestReferenceSpace('local-floor'); } catch (e) { refSpace = await session.requestReferenceSpace('local'); yOff = 1.66; }
     xr.session = session; xr.layer = layer; xr.refSpace = refSpace; xr.yOff = yOff; xr.active = true; xr.last = 0; xr.turnCd = 0; xr.turnLatch = false; xr.pending = false;
+    xr.helpT = 0; xr.helpAlpha = 0;
     // put down anything held on desktop before handing control to the controllers
     Game.releaseHands(false);
     for (const h of App.hands) { h.active = false; h.held = null; h.heldMode = null; h.grabBtn = null; h.tether = false; h.grabOff = [0, 0, 0]; h.prevGrab = false; h.grabInput = false; h.btnTrig = false; h.btnSq = false; h.prevTrig = false; h.prevSq = false; h.laserOn = false; h.laserIdle = 0; h.grabDist = 0; h.spin = 0; h.grabYaw = 0; h.joyX = 0; h.joyY = 0; h.stickX = 0; h.stickY = 0; h.raise = 0; h._seen = false; h.grace = 0; h._stale = false; h.flt = null; h.hover = null; h.viewLock = false; h.viewBasis = null; h.viewP0 = null; h.viewModel = null; h.tip = false; h.prevTip = false; }
     App.mouseR = false; App.mouseL = false; App.dragging = false; App.keys = {}; App.sprint = false; App.lastFwdTap = 0; App.lastFwdKey = '';
     if (document.exitPointerLock && document.pointerLockElement) document.exitPointerLock();
     App.ui.startEl.classList.add('hide');
-    App.ui.dot.style.display = 'none'; App.ui.hint.style.display = 'none'; App.ui.vrbtn.style.display = 'none';
+    setHintMode();
+    App.ui.dot.style.display = 'none'; App.ui.vrbtn.style.display = 'none';
     session.addEventListener('selectstart', (e) => { if (e.inputSource) e.inputSource._embSelect = true; });
     session.addEventListener('selectend', (e) => { if (e.inputSource) e.inputSource._embSelect = false; });
     session.addEventListener('end', () => {
       xr.active = false; xr.session = null; xr.layer = null; xr.refSpace = null;
+      xr.helpT = 0; xr.helpAlpha = 0;
       Game.releaseHands(false);
       for (const h of App.hands) { h.active = false; h.held = null; h.heldMode = null; h.grabBtn = null; h.tether = false; h.grabOff = [0, 0, 0]; h.prevGrab = false; h.grabInput = false; h.btnTrig = false; h.btnSq = false; h.prevTrig = false; h.prevSq = false; h.laserOn = false; h.laserIdle = 0; h.grabDist = 0; h.spin = 0; h.grabYaw = 0; h.joyX = 0; h.joyY = 0; h.stickX = 0; h.stickY = 0; h.raise = 0; h._seen = false; h.grace = 0; h._stale = false; h.flt = null; h.hover = null; h.viewLock = false; h.viewBasis = null; h.viewP0 = null; h.viewModel = null; h.tip = false; h.prevTip = false; }
       App.lastDesktopT = performance.now();
       App.ui.vrbtn.textContent = 'Enter VR'; App.ui.vrbtn.style.display = 'block';
-      App.ui.dot.style.display = 'block'; App.ui.hint.style.display = '';
+      App.ui.dot.style.display = 'block'; setHintMode();
       if (gl.bindFramebuffer) gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       resizeCanvas();
     });
@@ -512,6 +527,8 @@ function stepXR(frame, pose, dt) {
   const ctx = { rigPos: rig.pos, rigYaw: rig.yaw, headPos: head, headFwd, headRight, headUp, time: performance.now() / 1000 };
   Game.viewCtx = ctx;
   Game.update(dt, ctx);
+  xr.helpT = (xr.helpT || 0) + dt;
+  xr.helpAlpha = Game.death.state === 'alive' ? smoothstep(0, 0.25, xr.helpT) * (1 - smoothstep(XR_HELP_TIME - 1, XR_HELP_TIME, xr.helpT)) : 0;
 }
 function drawXR(pose) {
   const R = App.renderer, gl = R.gl, xr = App.xr, rig = App.rig, layer = xr.layer;
@@ -675,6 +692,18 @@ function renderEye(viewProj, eye, camRight, camUp, camFwd) {
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   if ((Game.snowAmt === undefined ? 1 : Game.snowAmt) > 0.02) Game.snow.render(R.part);
   gl.blendFunc(gl.ONE, gl.ONE); Game.glow.render(R.part, gl);
+  // VR-only head-locked help card (never drawn on desktop; hidden while dead)
+  if (App.xr.active && App.xr.helpAlpha > 0.01 && Game.vrHelpTex) {
+    const w = 1.18, h = w * Game.vrHelpAspect, dist = 1.55, upOff = -0.33;
+    const cx = eye[0] + camFwd[0] * dist + camUp[0] * upOff;
+    const cy = eye[1] + camFwd[1] * dist + camUp[1] * upOff;
+    const cz = eye[2] + camFwd[2] * dist + camUp[2] * upOff;
+    const hm = M4.basis(camRight[0] * w, camRight[1] * w, camRight[2] * w, camUp[0] * h, camUp[1] * h, camUp[2] * h, -camFwd[0], -camFwd[1], -camFwd[2], cx, cy, cz);
+    R.use(R.sprite); R.set('uViewProj', viewProj);
+    gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+    R.drawSprite(Game.vrHelpTex, hm, App.xr.helpAlpha);
+    gl.disable(gl.BLEND); gl.depthMask(true); gl.enable(gl.DEPTH_TEST);
+  }
   // death overlay first, caption on top (stays readable while waiting for a click), then revive fade
   const D = Game.death;
   gl.disable(gl.DEPTH_TEST); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);

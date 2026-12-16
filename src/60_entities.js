@@ -195,12 +195,15 @@ function initGame(renderer, sfx) {
     t.mats = { lower: M4.create(), torso: M4.create(), head: M4.create(), armL: M4.create(), armR: M4.create() };
     poseTeller(t);
   }
-  // death texts (one caption per actual cause; no puzzle advice)
-  Game.deathTex = {
-    yetiLight: renderer.makeTexture(makeDeathCanvas('yeti', 'light')),
-    yetiClose: renderer.makeTexture(makeDeathCanvas('yeti', 'close')),
-    zombie: renderer.makeTexture(makeDeathCanvas('zombie')),
-  };
+  // death texts (separate desktop / VR prompts, one caption per actual cause)
+  const deathSet = (prompt) => ({
+    yetiLight: renderer.makeTexture(makeDeathCanvas('yeti', 'light', prompt)),
+    yetiClose: renderer.makeTexture(makeDeathCanvas('yeti', 'close', prompt)),
+    zombie: renderer.makeTexture(makeDeathCanvas('zombie', undefined, prompt)),
+  });
+  Game.deathTex = { desktop: deathSet(DEATH_PROMPT_DESKTOP), xr: deathSet(DEATH_PROMPT_XR) };
+  const hc = makeXrHelpCanvas();
+  Game.vrHelpTex = renderer.makeTexture(hc); Game.vrHelpAspect = hc.height / hc.width;
 
   // env + action state
   Game.envCur = { ambSky: ENV.outdoor.ambSky.slice(), ambGround: ENV.outdoor.ambGround.slice(), sunDir: ENV.outdoor.sunDir.slice(), sunCol: ENV.outdoor.sunCol.slice(), fogColor: ENV.outdoor.fogColor.slice(), fog: ENV.outdoor.fog.slice() };
@@ -210,7 +213,7 @@ function initGame(renderer, sfx) {
   Game.warmFlash = 0; Game.shake = 0;
   Game.ready = true;
 }
-function makeDeathCanvas(kind, how) {
+function makeDeathCanvas(kind, how, prompt) {
   const c = document.createElement('canvas'); c.width = 1024; c.height = 300;
   const ctx = c.getContext('2d'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const big = kind === 'yeti' ? 'THE YETI ATE YOU' : 'THE SNOW ZOMBIE GOT YOU';
@@ -226,7 +229,7 @@ function makeDeathCanvas(kind, how) {
   ctx.fillText(sub, 512, 188);
   ctx.shadowBlur = 6; ctx.shadowColor = 'rgba(0,0,0,0.65)';
   ctx.font = '700 24px ui-sans-serif, system-ui, Arial, sans-serif'; ctx.fillStyle = 'rgba(243,231,208,0.9)';
-  ctx.fillText('CLICK OR PULL TRIGGER TO GET BACK UP', 512, 264);
+  ctx.fillText(prompt || DEATH_PROMPT_DESKTOP, 512, 264);
   return c;
 }
 function buildZombieGeo(g) {
@@ -1132,7 +1135,8 @@ function kill(cause, how) {
   const D = Game.death;
   if (D.state !== 'alive') return;
   D.state = 'dying'; D.t = 0; D.cause = cause; D.how = how || '';
-  D.tex = cause === 'yeti' ? (how === 'close' ? Game.deathTex.yetiClose : Game.deathTex.yetiLight) : Game.deathTex.zombie;
+  const dtm = App.xr.active ? Game.deathTex.xr : Game.deathTex.desktop;
+  D.tex = cause === 'yeti' ? (how === 'close' ? dtm.yetiClose : dtm.yetiLight) : dtm.zombie;
   D.shown = false;
   const ctxv = Game.viewCtx;
   D.fwd = ctxv.headFwd.slice(); D.pos = V.add(ctxv.headPos, V.scale(ctxv.headFwd, 1.5));

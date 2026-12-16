@@ -208,3 +208,36 @@ function makeSpeechCanvas(name, text) {
   for (let i = 0; i < lines.length; i++) ctx.fillText(lines[i], 38, 96 + i * lh);
   return c;
 }
+
+// ---------- mode-specific help ----------
+const HELP_DESKTOP = 'WASD move · double-tap W run · MOUSE look · HOLD RIGHT-CLICK/E grab · LEFT-CLICK activate/tip · Q left hand · SPACE raise to sip · WHEEL push/pull';
+const HELP_XR_ROWS = [
+  ['TRIGGER', 'activate · tip kettle · aim laser (5 s)'],
+  ['SQUEEZE', 'hand-grab near · laser on: aimed tether-grab · release drops'],
+  ['STICKS', 'move · snap-turn · push/pull tether'],
+];
+const HELP_XR = HELP_XR_ROWS.map(r => r[0] + ' ' + r[1]).join(' / ');
+const DEATH_PROMPT_DESKTOP = 'CLICK TO GET BACK UP';
+const DEATH_PROMPT_XR = 'PULL TRIGGER TO GET BACK UP';
+const XR_HELP_TIME = 12;
+function makeXrHelpCanvas() {
+  const W = 960, H = 360, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = 'rgba(7,10,18,0.84)'; rr(ctx, 8, 8, W - 16, H - 16, 26); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,199,106,0.42)'; ctx.lineWidth = 3; rr(ctx, 8, 8, W - 16, H - 16, 26); ctx.stroke();
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.font = '700 22px "Trebuchet MS", "Segoe UI", sans-serif'; ctx.fillStyle = '#ffc76a';
+  spaced(ctx, 'VR CONTROLS', 44, 46, 6, 'left');
+  ctx.strokeStyle = 'rgba(255,199,106,0.28)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(44, 74); ctx.lineTo(W - 44, 74); ctx.stroke();
+  let y = 112;
+  for (const [label, desc] of HELP_XR_ROWS) {
+    ctx.font = 'italic 600 26px Georgia, "Times New Roman", serif';
+    const lines = wrapText(ctx, desc, W - 230 - 44);
+    ctx.font = '700 24px "Trebuchet MS", "Segoe UI", sans-serif'; ctx.fillStyle = '#9fe8ff';
+    ctx.fillText(label, 44, y + 4);
+    ctx.font = 'italic 600 26px Georgia, "Times New Roman", serif'; ctx.fillStyle = '#f6ecd9';
+    for (let i = 0; i < lines.length; i++) ctx.fillText(lines[i], 230, y + 4 + i * 31);
+    y += Math.max(64, 32 + lines.length * 31);
+  }
+  return c;
+}
