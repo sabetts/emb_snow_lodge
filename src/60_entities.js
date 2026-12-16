@@ -203,8 +203,6 @@ function initGame(renderer, sfx) {
     zombie: renderer.makeTexture(makeDeathCanvas('zombie', undefined, prompt)),
   });
   Game.deathTex = { desktop: deathSet(DEATH_PROMPT_DESKTOP), xr: deathSet(DEATH_PROMPT_XR) };
-  const hc = makeXrHelpCanvas();
-  Game.vrHelpTex = renderer.makeTexture(hc); Game.vrHelpAspect = hc.height / hc.width;
 
   // env + action state
   Game.envCur = { ambSky: ENV.outdoor.ambSky.slice(), ambGround: ENV.outdoor.ambGround.slice(), sunDir: ENV.outdoor.sunDir.slice(), sunCol: ENV.outdoor.sunCol.slice(), fogColor: ENV.outdoor.fogColor.slice(), fog: ENV.outdoor.fog.slice() };

@@ -182,7 +182,7 @@ const SIGN_DRAW = {
   },
 };
 function makeSignCanvas(id) {
-  const sizes = { lodge: [1024, 288], wood: [640, 208], bikes: [768, 176], raveOut: [1024, 240], raveIn: [768, 192], stories: [560, 152], coffee: [512, 176] };
+  const sizes = { lodge: [1024, 288], wood: [640, 208], bikes: [768, 176], raveOut: [1024, 240], raveIn: [768, 192], stories: [560, 152], coffee: [512, 176], vrHelp: [1024, 560] };
   const [w, h] = sizes[id] || [512, 160];
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   if (SIGN_DRAW[id]) SIGN_DRAW[id](c, w, h);
@@ -212,32 +212,36 @@ function makeSpeechCanvas(name, text) {
 // ---------- mode-specific help ----------
 const HELP_DESKTOP = 'WASD move · double-tap W run · MOUSE look · HOLD RIGHT-CLICK/E grab · LEFT-CLICK activate/tip · Q left hand · SPACE raise to sip · WHEEL push/pull';
 const HELP_XR_ROWS = [
-  ['TRIGGER', 'activate · tip kettle · aim laser (5 s)'],
+  ['TRIGGER', 'activate · tip kettle · aim laser · press again off-target to hide it'],
   ['SQUEEZE', 'hand-grab near · laser on: aimed tether-grab · release drops'],
-  ['STICKS', 'move · snap-turn · push/pull tether'],
+  ['STICKS', 'move · snap-turn · tethered: forward/back push-pull, left/right spin'],
+  ['ONE HAND HOLDS', 'the other stick moves you any direction'],
 ];
 const HELP_XR = HELP_XR_ROWS.map(r => r[0] + ' ' + r[1]).join(' / ');
 const DEATH_PROMPT_DESKTOP = 'CLICK TO GET BACK UP';
 const DEATH_PROMPT_XR = 'PULL TRIGGER TO GET BACK UP';
-const XR_HELP_TIME = 12;
-function makeXrHelpCanvas() {
-  const W = 960, H = 360, c = document.createElement('canvas'); c.width = W; c.height = H;
+SIGN_DRAW.vrHelp = function(c, w, h) {
   const ctx = c.getContext('2d');
-  ctx.fillStyle = 'rgba(7,10,18,0.84)'; rr(ctx, 8, 8, W - 16, H - 16, 26); ctx.fill();
-  ctx.strokeStyle = 'rgba(255,199,106,0.42)'; ctx.lineWidth = 3; rr(ctx, 8, 8, W - 16, H - 16, 26); ctx.stroke();
-  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-  ctx.font = '700 22px "Trebuchet MS", "Segoe UI", sans-serif'; ctx.fillStyle = '#ffc76a';
-  spaced(ctx, 'VR CONTROLS', 44, 46, 6, 'left');
-  ctx.strokeStyle = 'rgba(255,199,106,0.28)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(44, 74); ctx.lineTo(W - 44, 74); ctx.stroke();
-  let y = 112;
-  for (const [label, desc] of HELP_XR_ROWS) {
-    ctx.font = 'italic 600 26px Georgia, "Times New Roman", serif';
-    const lines = wrapText(ctx, desc, W - 230 - 44);
-    ctx.font = '700 24px "Trebuchet MS", "Segoe UI", sans-serif'; ctx.fillStyle = '#9fe8ff';
-    ctx.fillText(label, 44, y + 4);
-    ctx.font = 'italic 600 26px Georgia, "Times New Roman", serif'; ctx.fillStyle = '#f6ecd9';
-    for (let i = 0; i < lines.length; i++) ctx.fillText(lines[i], 230, y + 4 + i * 31);
-    y += Math.max(64, 32 + lines.length * 31);
+  plankBg(ctx, w, h, '#3a2818', '#1b1009');
+  ctx.fillStyle = 'rgba(8,7,6,0.62)'; rr(ctx, 26, 26, w - 52, h - 52, 14); ctx.fill();
+  ctx.strokeStyle = '#c89945'; ctx.lineWidth = 5; rr(ctx, 26, 26, w - 52, h - 52, 14); ctx.stroke();
+  for (const [rx, ry] of [[42, 42], [w - 42, 42], [42, h - 42], [w - 42, h - 42]]) {
+    ctx.beginPath(); ctx.arc(rx, ry, 7, 0, TAU); ctx.fillStyle = '#d9ad5b'; ctx.fill();
   }
-  return c;
-}
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.shadowColor = 'rgba(255,190,90,0.55)'; ctx.shadowBlur = 10;
+  ctx.font = '700 40px "Trebuchet MS", "Segoe UI", sans-serif'; ctx.fillStyle = '#ffd98a';
+  spaced(ctx, 'VR CONTROLS', 56, 72, 7, 'left');
+  ctx.shadowBlur = 0; ctx.strokeStyle = 'rgba(200,153,69,0.6)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(56, 108); ctx.lineTo(w - 56, 108); ctx.stroke();
+  let y = 156;
+  for (const [label, desc] of HELP_XR_ROWS) {
+    ctx.font = 'italic 600 27px Georgia, "Times New Roman", serif';
+    const lines = wrapText(ctx, desc, w - 310 - 60);
+    ctx.font = '700 24px "Trebuchet MS", "Segoe UI", sans-serif'; ctx.fillStyle = '#9fe8ff';
+    ctx.fillText(label, 56, y + 3);
+    ctx.font = 'italic 600 27px Georgia, "Times New Roman", serif'; ctx.fillStyle = '#f6ecd9';
+    for (let i = 0; i < lines.length; i++) ctx.fillText(lines[i], 310, y + 3 + i * 33);
+    y += Math.max(64, 30 + lines.length * 33);
+  }
+};

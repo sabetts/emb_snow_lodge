@@ -300,31 +300,26 @@ const helpCopy = await ev(() => ({
 }));
 log('help copy', { desk: helpCopy.desk.length, xr: helpCopy.xr.length, dp: helpCopy.dp, xp: helpCopy.xp });
 check('desktop hint has no controller terms', helpCopy.desk === helpCopy.dom && /WASD/.test(helpCopy.desk) && /MOUSE/.test(helpCopy.desk) && !/trigger|squeeze|controller|laser|stick|vr\b/i.test(helpCopy.desk), { desk: helpCopy.desk });
-check('VR help has no keyboard/mouse terms', /TRIGGER/.test(helpCopy.xr) && /SQUEEZE/.test(helpCopy.xr) && /STICKS/.test(helpCopy.xr) && !/\b(wasd|key|keys|keyboard|mouse|click|space|wheel|shift|arrow|arrows)\b/i.test(helpCopy.xr), { xr: helpCopy.xr });
+check('VR help has no keyboard/mouse terms', /TRIGGER/.test(helpCopy.xr) && /SQUEEZE/.test(helpCopy.xr) && /STICKS/.test(helpCopy.xr) && /ONE HAND HOLDS/.test(helpCopy.xr) && !/\b(wasd|key|keys|keyboard|mouse|click|space|wheel|shift|arrow|arrows)\b/i.test(helpCopy.xr), { xr: helpCopy.xr });
 check('death prompts are mode-specific', helpCopy.dp === 'CLICK TO GET BACK UP' && !/trigger/i.test(helpCopy.dp) && helpCopy.xp === 'PULL TRIGGER TO GET BACK UP' && !/click/i.test(helpCopy.xp), { dp: helpCopy.dp, xp: helpCopy.xp });
 const modeUi = await ev(() => {
-  const { App, Game } = window.__emb;
+  const { App, Game, World } = window.__emb;
   App.xr.active = true; setHintMode();
-  const xr = { disp: App.ui.hint.style.display, text: App.ui.hint.textContent, tex: !!Game.vrHelpTex, aspect: +Game.vrHelpAspect.toFixed(3) };
+  const xr = { disp: App.ui.hint.style.display, text: App.ui.hint.textContent };
   App.xr.active = false; setHintMode();
   const desk = { disp: App.ui.hint.style.display, text: App.ui.hint.textContent, fade: App.ui.hint.classList.contains('fade') };
-  return { xr, desk };
+  const ps = World.signs.find(s => s.id === 'vrHelp');
+  return {
+    xr, desk,
+    plaque: ps ? { id: ps.id, tex: !!ps.tex, xrOnly: !!ps.xrOnly, pos: ps.pos.slice(), yaw: +ps.yaw.toFixed(2), w: ps.w, h: +ps.h.toFixed(3), aspect: +(ps.h / ps.w).toFixed(3) } : null,
+    noHud: !('helpT' in App.xr) && !('helpAlpha' in App.xr) && Game.vrHelpTex === undefined,
+  };
 });
 log('mode UI', modeUi);
-check('VR hides DOM desktop hint and has help texture', modeUi.xr.disp === 'none' && modeUi.xr.text === '' && modeUi.xr.tex, modeUi.xr);
+check('VR hides DOM desktop hint', modeUi.xr.disp === 'none' && modeUi.xr.text === '', modeUi.xr);
 check('desktop restores keyboard/mouse hint', modeUi.desk.disp === '' && modeUi.desk.text === helpCopy.desk, modeUi.desk);
-const helpFade = await ev(() => {
-  const { App } = window.__emb;
-  App.xr.active = true; App.xr.helpT = 0; App.xr.helpAlpha = 0;
-  X.shot(20);
-  const on = +App.xr.helpAlpha.toFixed(3);
-  App.xr.helpT = XR_HELP_TIME - 0.05; X.shot(10);
-  const off = +App.xr.helpAlpha.toFixed(3);
-  App.xr.active = false; App.xr.helpT = 0; App.xr.helpAlpha = 0; setHintMode();
-  return { on, off };
-});
-log('VR help fade', helpFade);
-check('VR help fades in and auto-hides', helpFade.on > 0.9 && helpFade.off === 0, helpFade);
+check('wall plaque exists with VR controls texture', modeUi.plaque && modeUi.plaque.tex && modeUi.plaque.xrOnly && modeUi.plaque.w > 2 && Math.abs(modeUi.plaque.aspect - 560 / 1024) < 0.002 && Math.abs(modeUi.plaque.pos[0] - 5.93) < 0.05 && Math.abs(modeUi.plaque.pos[1] - 2.5) < 0.05 && Math.abs(modeUi.plaque.pos[2] - 1.75) < 0.05, modeUi.plaque);
+check('floating VR help HUD removed', modeUi.noHud === true, { noHud: modeUi.noHud });
 const texSel = await ev(() => {
   const { App, Game } = window.__emb;
   const sets = Game.deathTex.desktop && Game.deathTex.xr;
@@ -356,12 +351,17 @@ await ev(() => {
   renderDesktop();
 });
 await shot('xr_hands.png');
+// wall plaque on the lodge east wall: absent on desktop, visible in VR
 await ev(() => {
   const { App } = window.__emb;
-  App.xr.active = true; App.xr.helpT = 1; App.xr.helpAlpha = 1;
+  App.xr.active = false; setHintMode();
+  App.rig.pos = [2.8, 0, 1.75]; App.rig.yaw = -PI / 2; App.rig.pitch = 0.24;
+  stepDesktop(0.016);
   renderDesktop();
 });
-await shot('xr_help.png');
-await ev(() => { const { App } = window.__emb; App.xr.active = false; App.xr.helpAlpha = 0; App.xr.helpT = 0; setHintMode(); App.started = true; App.lastDesktopT = performance.now(); });
+await shot('desktop_wall.png');
+await ev(() => { const { App } = window.__emb; App.xr.active = true; setHintMode(); renderDesktop(); });
+await shot('xr_plaque.png');
+await ev(() => { const { App } = window.__emb; App.xr.active = false; setHintMode(); App.started = true; App.lastDesktopT = performance.now(); });
 finish('xr', errors);
 await browser.close();
