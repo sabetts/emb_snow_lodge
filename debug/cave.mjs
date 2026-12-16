@@ -22,7 +22,11 @@ const lum = async () => {
     let s = 0, s2 = 0, n = d.length / 4;
     for (let i = 0; i < d.length; i += 4) { const l = 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; s += l; s2 += l * l; }
     const mean = s / n, sd = Math.sqrt(Math.max(0, s2 / n - mean * mean));
-    return { mean: +mean.toFixed(1), sd: +sd.toFixed(1) };
+    const cw = Math.floor(w * 0.16), ch = Math.floor(h * 0.24);
+    const cd = x.getImageData(Math.floor((w - cw) / 2), Math.floor((h - ch) / 2), cw, ch).data;
+    let cs = 0; for (let i = 0; i < cd.length; i += 4) cs += 0.2126 * cd[i] + 0.7152 * cd[i + 1] + 0.0722 * cd[i + 2];
+    const center = cs / (cd.length / 4);
+    return { mean: +mean.toFixed(1), sd: +sd.toFixed(1), center: +center.toFixed(1) };
   }, buf.toString('base64'));
 };
 // approach view (used to be a flat dark mountain wall)
@@ -31,14 +35,27 @@ await shot('cave_approach.png');
 const approach = await lum();
 log('cave approach pixels', approach);
 check('cave mouth visible from approach (not a flat mountain wall)', approach.sd > 6, approach);
+check('cave interior dark from outside (approach)', approach.center < 6, approach);
 // close mouth view + inside tunnel
 await ev(() => look(2, 35.7, 2, 1.5, 42)); await wait(900);
 await shot('cave_mouth.png');
 const mouth = await lum();
 log('cave mouth pixels', mouth);
-check('cave mouth has visible depth/contrast', mouth.sd > 6, mouth);
+check('cave mouth is dark from outside', mouth.center < 6, mouth);
+// inside tunnel + with flashlight: cave still lights up normally
 await ev(() => look(2, 40.6, 3.2, 1.0, 47.6)); await wait(900);
 await shot('cave_tunnel.png');
+const insideDark = await lum();
+await ev(() => look(-0.9, 34.6, -1.6, 0.98, 35.5)); await wait(600);
+await page.keyboard.down('KeyE'); await wait(450);
+const flashHeld = await ev(() => ({ held: App.hands[1].held && App.hands[1].held.kind, on: Game.flash.on }));
+await ev(() => look(2, 44.6, 3.2, 1.0, 47.8)); await wait(1300);
+await shot('cave_inside_flash.png');
+const insideLit = await lum();
+await page.keyboard.up('KeyE'); await wait(200);
+log('cave dark vs flash', { insideDark, insideLit, flashHeld });
+check('flashlight held inside cave', flashHeld.held === 'flash' && flashHeld.on === true, flashHeld);
+check('cave interior still lights up with flashlight', insideLit.mean > insideDark.mean + 2 && insideLit.sd > 4, { dark: insideDark, lit: insideLit });
 // path must be walkable (no collider blocks the tunnel)
 const w1 = await ev(() => walk(2, 33, 37.6, 0.28));
 const w2 = await ev(() => walk(2, 37.8, 46.5, 0.28));

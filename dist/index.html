@@ -194,24 +194,35 @@ in vec3 vNormal; in vec3 vColor; in vec3 vWorld;
 uniform vec3 uCamPos;
 uniform vec3 uAmbSky; uniform vec3 uAmbGround;
 uniform vec3 uSunDir; uniform vec3 uSunCol;
+uniform vec3 uCaveAmbSky; uniform vec3 uCaveAmbGround;
+uniform vec3 uCaveFogColor; uniform vec3 uCaveFogParams;
 uniform vec4 uLightPos[12]; uniform vec3 uLightCol[12]; uniform int uNumLights;
 uniform vec3 uSpotPos; uniform vec3 uSpotDir; uniform vec3 uSpotCol; uniform vec3 uSpotParams;
 uniform vec3 uFogColor; uniform vec3 uFogParams;
 uniform vec3 uTint; uniform vec3 uEmissive; uniform float uUnlit;
 out vec4 outColor;
-float fogAmt(float dist){
-  return clamp((dist - uFogParams.x) / max(0.001, uFogParams.y - uFogParams.x), 0.0, 1.0) * uFogParams.z;
+float fogAmt(float dist, vec3 p){
+  return clamp((dist - p.x) / max(0.001, p.y - p.x), 0.0, 1.0) * p.z;
 }
 void main(){
   vec3 base = vColor * uTint;
   float dist = length(vWorld - uCamPos);
+  // cave interior keeps its own dark ambient/fog wherever the viewer stands (tunnel + chamber volumes)
+  bool inCave = (vWorld.z > 37.9 && vWorld.z < 43.4 && vWorld.x > 0.2 && vWorld.x < 3.8 && vWorld.y < 3.3)
+             || (distance(vWorld.xz, vec2(2.0, 46.5)) < 5.0 && vWorld.y < 5.4);
+  vec3 ambSky = inCave ? uCaveAmbSky : uAmbSky;
+  vec3 ambGround = inCave ? uCaveAmbGround : uAmbGround;
+  vec3 sunCol = inCave ? vec3(0.0) : uSunCol;
+  vec3 fogColor = inCave ? uCaveFogColor : uFogColor;
+  vec3 fogParams = inCave ? uCaveFogParams : uFogParams;
+  float fog = fogAmt(dist, fogParams);
   if (uUnlit > 0.5) {
-    outColor = vec4(mix(base, uFogColor, fogAmt(dist)), 1.0);
+    outColor = vec4(mix(base, fogColor, fog), 1.0);
     return;
   }
   vec3 N = normalize(vNormal);
-  vec3 col = mix(uAmbGround, uAmbSky, N.y * 0.5 + 0.5);
-  col += uSunCol * max(dot(N, uSunDir), 0.0);
+  vec3 col = mix(ambGround, ambSky, N.y * 0.5 + 0.5);
+  col += sunCol * max(dot(N, uSunDir), 0.0);
   for (int i = 0; i < 12; i++) {
     if (i >= uNumLights) break;
     vec3 L = uLightPos[i].xyz - vWorld;
@@ -227,7 +238,7 @@ void main(){
     col += uSpotCol * ang * a * (max(dot(N, Ld), 0.0) * 0.9 + 0.1);
   }
   col = col * base + vColor * uEmissive;
-  outColor = vec4(mix(col, uFogColor, fogAmt(dist)), 1.0);
+  outColor = vec4(mix(col, fogColor, fog), 1.0);
 }`;
 
 const SPRITE_VS = `#version 300 es
@@ -3681,6 +3692,8 @@ function renderEye(viewProj, eye, camRight, camUp, camFwd) {
   const main = R.use(R.main);
   R.set('uViewProj', viewProj); R.set('uCamPos', eye);
   R.set('uAmbSky', env.ambSky); R.set('uAmbGround', env.ambGround); R.set('uSunDir', env.sunDir); R.set('uSunCol', env.sunCol);
+  R.set('uCaveAmbSky', ENV.cave.ambSky); R.set('uCaveAmbGround', ENV.cave.ambGround);
+  R.set('uCaveFogColor', ENV.cave.fogColor); R.set('uCaveFogParams', ENV.cave.fog);
   const Ls = Game.lightsOut || [];
   for (let i = 0; i < Ls.length && i < 12; i++) {
     _lp[i * 4] = Ls[i].p[0]; _lp[i * 4 + 1] = Ls[i].p[1]; _lp[i * 4 + 2] = Ls[i].p[2]; _lp[i * 4 + 3] = Ls[i].r;

@@ -242,27 +242,22 @@ check('SPACE raise/sip still works', cupRaised.raise === 1 && cupRaised.tilt > 0
 await ev(() => { resetWorld(); tp(0, 8, Math.PI, 0); }); await wait(250);
 // single tap + pause, then long hold -> no sprint
 await page.keyboard.down('KeyW'); await wait(90); await page.keyboard.up('KeyW'); await wait(400);
-const z0 = await ev(() => App.rig.pos[2]);
 await page.keyboard.down('KeyW'); await wait(120);
 const sSingle = await ev(() => App.sprint);
-await wait(500);
-const z1 = await ev(() => App.rig.pos[2]);
+// deterministic 6-frame walk (no wall-clock/fps flakiness)
+const walk6 = await ev(() => { const { App } = window.__emb; App.sprint = false; App.rig.pos[0] = 0; App.rig.pos[2] = 8; App.rig.pos[1] = 0; App.rig.yaw = Math.PI; App.rig.pitch = 0; const z0 = App.rig.pos[2]; for (let i = 0; i < 6; i++) stepDesktop(0.05); return +(App.rig.pos[2] - z0).toFixed(3); });
 await page.keyboard.up('KeyW'); await wait(120);
 const sAfter = await ev(() => App.sprint);
-const singleDist = z1 - z0;
 // double-tap W -> sprint while held, cancels on release
 await ev(() => { tp(0, 8, Math.PI, 0); }); await wait(200);
 await page.keyboard.down('KeyW'); await wait(80); await page.keyboard.up('KeyW'); await wait(110);
 await page.keyboard.down('KeyW'); await wait(100);
 const sDouble = await ev(() => App.sprint);
-const z2 = await ev(() => App.rig.pos[2]);
-await wait(500);
-const z3 = await ev(() => App.rig.pos[2]);
+const run6 = await ev(() => { const { App } = window.__emb; App.rig.pos[0] = 0; App.rig.pos[2] = 8; App.rig.pos[1] = 0; App.rig.yaw = Math.PI; App.rig.pitch = 0; const z0 = App.rig.pos[2]; for (let i = 0; i < 6; i++) stepDesktop(0.05); return { moved: +(App.rig.pos[2] - z0).toFixed(3), sprint: App.sprint }; });
 await page.keyboard.up('KeyW'); await wait(150);
 const sEnd = await ev(() => App.sprint);
-const dblDist = z3 - z2;
-log('E double-tap W', { singleSprint: sSingle, afterUp: sAfter, singleDist: +singleDist.toFixed(2), doubleSprint: sDouble, afterUp2: sEnd, dblDist: +dblDist.toFixed(2), ratio: +(dblDist / (singleDist || 1)).toFixed(2) });
-check('double-tap W run is ~twice as fast', !sSingle && !sAfter && sDouble && !sEnd && dblDist > singleDist * 2.3, { singleDist: +singleDist.toFixed(2), dblDist: +dblDist.toFixed(2), speedRatio: +(dblDist / (singleDist || 1) / (500 / 620)).toFixed(2) });
+log('E double-tap W', { singleSprint: sSingle, afterUp: sAfter, walk6, doubleSprint: sDouble, run6, afterUp2: sEnd });
+check('double-tap W run is ~twice as fast', !sSingle && !sAfter && sDouble && !sEnd && run6.moved > 2.5 && walk6 > 0.75 && walk6 < 1.05, { walk6, run6: run6.moved, ratio: +(run6.moved / walk6).toFixed(2) });
 // ArrowUp double-tap
 await ev(() => { tp(0, 8, Math.PI, 0); }); await wait(200);
 await page.keyboard.down('ArrowUp'); await wait(70); await page.keyboard.up('ArrowUp'); await wait(90); await page.keyboard.down('ArrowUp'); await wait(100);

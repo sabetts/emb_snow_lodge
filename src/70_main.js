@@ -540,6 +540,8 @@ function renderEye(viewProj, eye, camRight, camUp, camFwd) {
   const main = R.use(R.main);
   R.set('uViewProj', viewProj); R.set('uCamPos', eye);
   R.set('uAmbSky', env.ambSky); R.set('uAmbGround', env.ambGround); R.set('uSunDir', env.sunDir); R.set('uSunCol', env.sunCol);
+  R.set('uCaveAmbSky', ENV.cave.ambSky); R.set('uCaveAmbGround', ENV.cave.ambGround);
+  R.set('uCaveFogColor', ENV.cave.fogColor); R.set('uCaveFogParams', ENV.cave.fog);
   const Ls = Game.lightsOut || [];
   for (let i = 0; i < Ls.length && i < 12; i++) {
     _lp[i * 4] = Ls[i].p[0]; _lp[i * 4 + 1] = Ls[i].p[1]; _lp[i * 4 + 2] = Ls[i].p[2]; _lp[i * 4 + 3] = Ls[i].r;
