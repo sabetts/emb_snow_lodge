@@ -6,7 +6,7 @@ await ev(() => {
   window.T = {
     tp(x, z) { App.rig.pos[0] = x; App.rig.pos[2] = z; App.rig.pos[1] = floorYAt(x, z); },
     aimTo(tx, ty, tz) { const ex = App.rig.pos[0], ez = App.rig.pos[2], ey = App.rig.pos[1] + 1.66; const dx = tx - ex, dz = tz - ez; App.rig.yaw = Math.atan2(-dx, -dz); App.rig.pitch = Math.atan2(ty - ey, Math.hypot(dx, dz)); },
-    st() { return { zone: Game.zone, R: App.hands[1].held && App.hands[1].held.kind, flashOn: Game.flash.on, yeti: Game.yeti.state, wake: +Game.yeti.wake.toFixed(2), death: Game.death.state, cause: Game.death.cause, dt: +Game.death.t.toFixed(2), pos: App.rig.pos.map(v => +v.toFixed(2)) }; },
+    st() { return { zone: Game.zone, R: App.hands[1].held && App.hands[1].held.kind, flashOn: Game.flash.on, yeti: Game.yeti.state, wake: +Game.yeti.wake.toFixed(2), death: Game.death.state, cause: Game.death.cause, how: Game.death.how, dt: +Game.death.t.toFixed(2), pos: App.rig.pos.map(v => +v.toFixed(2)) }; },
     click() { const c = document.getElementById('c'); c.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true })); c.dispatchEvent(new MouseEvent('mouseup', { button: 0, bubbles: true, cancelable: true })); },
   };
 });
@@ -22,7 +22,7 @@ const woke = await waitUntil(() => window.__emb.Game.yeti.state === 'waking', 12
 check('yeti wakes under flashlight', !!woke, await st());
 const died = await waitUntil(() => window.__emb.Game.death.state === 'dying', 10000, 150);
 const death0 = await st();
-check('yeti kills player', !!died && death0.cause === 'yeti', death0);
+check('yeti kills player when woken by light', !!died && death0.cause === 'yeti' && death0.how === 'light', death0);
 await page.keyboard.up('KeyE');
 // death screen waits for a click; caption must remain (state dying, rig not reset)
 await waitUntil(() => window.__emb.Game.death.t > 0.8, 8000, 150);
@@ -44,6 +44,7 @@ await waitUntil(() => window.__emb.Game.death.t > 0.8, 8000, 150);
 await wait(900);
 const zWaited = await st();
 check('zombie death caption persists', zWaited.death === 'dying' && zWaited.cause === 'zombie' && zWaited.dt > 0.8, zWaited);
+check('zombie caption uses the generic case', zWaited.how === '', zWaited);
 await shot('zombie_death.png');
 await ev(() => T.click()); await wait(250);
 const zClick = await ev(() => Game.death.state);
@@ -60,7 +61,7 @@ const prox = await waitUntil(() => window.__emb.Game.death.state === 'dying' && 
 check('too close to yeti gets eaten', !!prox, await st());
 await waitUntil(() => window.__emb.Game.death.t > 0.8, 6000, 120); await wait(500);
 const pWait = await st();
-check('yeti proximity death waits for click', pWait.death === 'dying' && pWait.cause === 'yeti', pWait);
+check('yeti proximity death waits for click', pWait.death === 'dying' && pWait.cause === 'yeti' && pWait.how === 'close', pWait);
 await shot('yeti_close_death.png');
 await ev(() => T.click()); await wait(250);
 check('click revives after yeti proximity death', (await ev(() => Game.death.state)) === 'revive');

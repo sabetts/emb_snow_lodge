@@ -2257,22 +2257,26 @@ function initGame(renderer, sfx) {
   }
   // tellers
   for (const t of World.tellers) { t.lines = STORIES[t.name] || ['...']; t.idx = (Math.random() * t.lines.length) | 0; t.timer = 0; t.tex = null; t.alpha = 0; t.model = M4.create(); t.w = 1.3; t.h = 0.44; }
-  // death texts
-  Game.deathTex = { yeti: renderer.makeTexture(makeDeathCanvas('yeti')), zombie: renderer.makeTexture(makeDeathCanvas('zombie')) };
+  // death texts (one caption per actual cause; no puzzle advice)
+  Game.deathTex = {
+    yetiLight: renderer.makeTexture(makeDeathCanvas('yeti', 'light')),
+    yetiClose: renderer.makeTexture(makeDeathCanvas('yeti', 'close')),
+    zombie: renderer.makeTexture(makeDeathCanvas('zombie')),
+  };
 
   // env + action state
   Game.envCur = { ambSky: ENV.outdoor.ambSky.slice(), ambGround: ENV.outdoor.ambGround.slice(), sunDir: ENV.outdoor.sunDir.slice(), sunCol: ENV.outdoor.sunCol.slice(), fogColor: ENV.outdoor.fogColor.slice(), fog: ENV.outdoor.fog.slice() };
   Game.env = { ambSky: [0, 0, 0], ambGround: [0, 0, 0], sunDir: [0, 1, 0], sunCol: [0, 0, 0], fogColor: [0, 0, 0], fog: [20, 90, 0.85], spotPos: [0, 0, 0], spotDir: [0, 0, -1], spotCol: [0, 0, 0], spotOn: 0 };
   Game.zone = 'outdoor'; Game.time = 0; Game.acc = {};
-  Game.death = { state: 'alive', t: 0, cause: 'yeti', tex: null, pos: [0, 0, 0], right: [1, 0, 0], up: [0, 1, 0], fwd: [0, 0, -1], w: 1.9 };
+  Game.death = { state: 'alive', t: 0, cause: 'yeti', how: '', tex: null, pos: [0, 0, 0], right: [1, 0, 0], up: [0, 1, 0], fwd: [0, 0, -1], w: 1.9 };
   Game.warmFlash = 0; Game.shake = 0;
   Game.ready = true;
 }
-function makeDeathCanvas(kind) {
+function makeDeathCanvas(kind, how) {
   const c = document.createElement('canvas'); c.width = 1024; c.height = 300;
   const ctx = c.getContext('2d'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const big = kind === 'yeti' ? 'THE YETI ATE YOU' : 'THE SNOW ZOMBIE GOT YOU';
-  const sub = kind === 'yeti' ? 'keep your distance. and the light out of his eyes.' : 'he is slow. you are faster than that.';
+  const sub = kind === 'yeti' ? (how === 'close' ? 'you got too close.' : 'the light woke him.') : 'he caught you.';
   ctx.shadowColor = kind === 'yeti' ? 'rgba(255,60,40,0.9)' : 'rgba(120,200,255,0.85)'; ctx.shadowBlur = 26;
   // shrink the title until it fits the full card width (so "YOU" is never cropped off)
   let fs = 96;
@@ -2850,12 +2854,12 @@ function updateYeti(dt, ctx) {
     Y.lit = lit;
   } else if (Y.state === 'waking') {
     Y.t += dt;
-    if (Y.t > 1.55) { Y.state = 'sleep'; Y.t = 0; kill('yeti'); }
+    if (Y.t > 1.55) { Y.state = 'sleep'; Y.t = 0; kill('yeti', 'light'); }
   }
   // wandering too close gets you eaten, asleep or awake
   if (Game.death.state === 'alive') {
     const ddx = ctx.headPos[0] - yx, ddz = ctx.headPos[2] - yz;
-    if (ddx * ddx + ddz * ddz < YETI_EAT * YETI_EAT) { Y.state = 'sleep'; Y.wake = 0; Y.t = 0; kill('yeti'); }
+    if (ddx * ddx + ddz * ddz < YETI_EAT * YETI_EAT) { Y.state = 'sleep'; Y.wake = 0; Y.t = 0; kill('yeti', 'close'); }
   }
   Y.eyeTint = Y.state === 'waking' ? [1.0, 0.1, 0.05] : mixC([0.22, 0.32, 0.55], [1.0, 0.35, 0.1], clamp(Y.wake * 1.2, 0, 1));
   Y.eyeAmt = Y.state === 'waking' ? 2.2 : 0.55 + 0.9 * Y.wake + (Y.lit ? 0.35 : 0.12 * Math.sin(Game.time * 1.7));
@@ -3098,10 +3102,12 @@ function updateAudio(dt, ctx, zone, gust) {
 }
 
 // ---------- death & reset ----------
-function kill(cause) {
+function kill(cause, how) {
   const D = Game.death;
   if (D.state !== 'alive') return;
-  D.state = 'dying'; D.t = 0; D.cause = cause; D.tex = Game.deathTex[cause]; D.shown = false;
+  D.state = 'dying'; D.t = 0; D.cause = cause; D.how = how || '';
+  D.tex = cause === 'yeti' ? (how === 'close' ? Game.deathTex.yetiClose : Game.deathTex.yetiLight) : Game.deathTex.zombie;
+  D.shown = false;
   const ctxv = Game.viewCtx;
   D.fwd = ctxv.headFwd.slice(); D.pos = V.add(ctxv.headPos, V.scale(ctxv.headFwd, 1.5));
   D.right = ctxv.headRight.slice(); D.up = ctxv.headUp.slice();
