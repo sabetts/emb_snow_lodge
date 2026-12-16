@@ -3,6 +3,7 @@ const KETTLE_SPOUT = [0.286, 0.28, 0], CUP_RIM = [0, 0.125, 0], FL_LENS = [0, 0,
 // laser tether + interaction tuning
 const TETHER_MIN = 0.12, TETHER_MAX = 4.5, TETHER_SPEED = 1.6, SPIN_SPEED = 2.2;
 const LASER_IDLE = 3.0, LASER_RANGE = 4.5, JOY_DEAD = 0.2, HAND_REACH = 0.42;
+const DEATH_FADE = 0.55, REVIVE_TIME = 1.4;
 const ENV = {
   outdoor: { ambSky: [0.15, 0.195, 0.34], ambGround: [0.08, 0.105, 0.19], sunDir: V.norm([-0.45, 0.8, 0.38]), sunCol: [0.3, 0.39, 0.64], fogColor: [0.042, 0.062, 0.125], fog: [22, 94, 0.88] },
   lodge: { ambSky: [0.16, 0.105, 0.07], ambGround: [0.075, 0.048, 0.032], sunDir: [0, 1, 0], sunCol: [0, 0, 0], fogColor: [0.045, 0.032, 0.025], fog: [7, 40, 0.7] },
@@ -181,10 +182,13 @@ function makeDeathCanvas(kind) {
   const big = kind === 'yeti' ? 'THE YETI ATE YOU' : 'THE SNOW ZOMBIE GOT YOU';
   const sub = kind === 'yeti' ? 'you woke him. try not to shine it in his eyes.' : 'he is slow. you are faster than that.';
   ctx.shadowColor = kind === 'yeti' ? 'rgba(255,60,40,0.9)' : 'rgba(120,200,255,0.85)'; ctx.shadowBlur = 26;
-  ctx.font = '900 104px "Arial Black", Impact, sans-serif'; ctx.fillStyle = kind === 'yeti' ? '#ffd7c4' : '#d9f0ff';
-  ctx.fillText(big, 512, 112);
-  ctx.shadowBlur = 10; ctx.font = 'italic 600 40px Georgia, serif'; ctx.fillStyle = '#f2e6d0';
-  ctx.fillText(sub, 512, 224);
+  ctx.font = '900 96px "Arial Black", Impact, sans-serif'; ctx.fillStyle = kind === 'yeti' ? '#ffd7c4' : '#d9f0ff';
+  ctx.fillText(big, 512, 100);
+  ctx.shadowBlur = 10; ctx.font = 'italic 600 36px Georgia, serif'; ctx.fillStyle = '#f2e6d0';
+  ctx.fillText(sub, 512, 188);
+  ctx.shadowBlur = 6; ctx.shadowColor = 'rgba(0,0,0,0.65)';
+  ctx.font = '700 24px ui-sans-serif, system-ui, Arial, sans-serif'; ctx.fillStyle = 'rgba(243,231,208,0.9)';
+  ctx.fillText('CLICK OR PULL TRIGGER TO GET BACK UP', 512, 264);
   return c;
 }
 function buildZombieGeo(g) {
@@ -1014,12 +1018,17 @@ function updateDeath(dt, ctx) {
   const D = Game.death;
   if (D.state === 'alive') return;
   D.t += dt;
-  if (D.state === 'dying' && D.t > 1.9) {
-    resetWorld();
-    D.state = 'revive'; D.t = 0;
-    if (Game.onRespawn) Game.onRespawn();
-  } else if (D.state === 'revive' && D.t > 1.4) { D.state = 'alive'; D.t = 0; }
+  if (D.state === 'revive' && D.t > REVIVE_TIME) { D.state = 'alive'; D.t = 0; }
 }
+// the death caption stays up until the player clicks / pulls the trigger
+Game.respawn = function () {
+  const D = Game.death;
+  if (D.state !== 'dying' || D.t < DEATH_FADE) return false;
+  resetWorld();
+  D.state = 'revive'; D.t = 0;
+  if (Game.onRespawn) Game.onRespawn();
+  return true;
+};
 function resetWorld() {
   const K = Game.kettle, C = Game.cup, F = Game.fire, Y = Game.yeti, Z = Game.zombie, fw = Game.fw;
   F.fuel = 2;

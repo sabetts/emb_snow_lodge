@@ -137,5 +137,21 @@ const drop2 = await ev(() => ({ held: X.state().held, active: X.h().active, oHel
 log('dropout 0.29s', drop2);
 check('XR long pose dropout drops item', drop2.held === null && drop2.oHeld === false && drop2.active === false, drop2);
 await ev(() => { X.drop = false; X.btn(1, false); X.shot(3); });
+// 7. death waits for a trigger/squeeze press (primary trigger respawns)
+await ev(() => { resetWorld(); X.btn(0, false); X.btn(1, false); X.stick(0, 0); X.shot(2); kill('zombie'); X.shot(10); });
+const xrD0 = await ev(() => ({ state: Game.death.state, t: +Game.death.t.toFixed(2) }));
+check('XR death starts dying', xrD0.state === 'dying', xrD0);
+await ev(() => { X.btn(0, true); X.shot(2); });
+const xrD1 = await ev(() => ({ state: Game.death.state, t: +Game.death.t.toFixed(2) }));
+check('XR early trigger ignored during death fade', xrD1.state === 'dying', xrD1);
+await ev(() => { X.btn(0, false); X.shot(40); });
+const xrD2 = await ev(() => ({ state: Game.death.state, t: +Game.death.t.toFixed(2) }));
+check('XR death waits for trigger (no auto respawn)', xrD2.state === 'dying' && xrD2.t > 0.6, xrD2);
+await ev(() => { X.btn(0, true); X.shot(2); });
+const xrD3 = await ev(() => ({ state: Game.death.state }));
+check('XR trigger press starts revive', xrD3.state === 'revive', xrD3);
+await ev(() => { X.btn(0, false); X.shot(120); });
+const xrD4 = await ev(() => ({ state: Game.death.state, rig: App.rig.pos.map(v => +v.toFixed(2)) }));
+check('XR revive returns to spawn', xrD4.state === 'alive' && xrD4.rig[0] === 0 && xrD4.rig[2] === 3.2, xrD4);
 finish('xr', errors);
 await browser.close();

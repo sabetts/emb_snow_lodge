@@ -323,8 +323,8 @@ function buildCave(g, glow) {
   // lintel over the cave mouth
   g.push(); g.translate(1.9, 5.42, 39.5); g.box(5.6, 4.44, 4.8, sh(PAL.rock, 0.9), { top: PAL.snowTop }); g.pop();
   g.push(); g.translate(1.9, 9.0, 42.5); g.box(7.4, 3.0, 5.6, sh(PAL.rock, 1.05), { top: PAL.snowTop }); g.pop();
-  // big massif cones behind
-  const mass = [[4, 64, 32, 34], [-24, 61, 24, 24], [30, 63, 26, 29], [-44, 52, 24, 22], [50, 54, 24, 24]];
+  // big massif cones behind (kept clear of the cave tunnel & chamber in front)
+  const mass = [[4, 83, 30, 38], [-24, 61, 24, 24], [30, 63, 26, 29], [-44, 52, 24, 22], [50, 54, 24, 24]];
   for (const [x, z, r, h] of mass) {
     g.push(); g.translate(x, 0, z); g.rotY(hash(x) * 4); g.cone(r, h, 9, sh(PAL.rockDark, 0.9 + hash(z) * 0.25), { capBot: false }); g.pop();
     g.push(); g.translate(x, h * 0.6, z); g.rotY(hash(x + 2) * 4); g.cone(r * 0.44, h * 0.42, 9, [0.34, 0.4, 0.55], { capBot: false }); g.pop();

@@ -47,12 +47,22 @@ function boot() {
   document.addEventListener('pointerlockchange', () => { App.locked = document.pointerLockElement === canvas; });
   document.addEventListener('mousemove', (e) => {
     if (!App.started || App.xr.active) return;
+    if (Game.death.state !== 'alive') return; // keep the death caption steady until respawn
     if (App.locked || App.dragging) {
       App.rig.yaw -= e.movementX * 0.0023; App.rig.pitch = clamp(App.rig.pitch - e.movementY * 0.0023, -1.35, 1.35);
     }
   });
   document.addEventListener('mousedown', (e) => {
-    if (!App.started || App.xr.active || e.target !== canvas) return;
+    if (!App.started || App.xr.active) return;
+    if (Game.death.state === 'dying') {
+      // click to get back up once the death caption is up (no automatic respawn)
+      if (e.target === canvas && (e.button === 0 || e.button === 2)) {
+        if (Game.respawn() && !App.locked) lockPointer(canvas);
+        e.preventDefault();
+      }
+      return;
+    }
+    if (Game.death.state !== 'alive' || e.target !== canvas) return;
     if (App.locked) {
       if (e.button === 2) { App.mouseR = true; e.preventDefault(); } // secondary = grab / carry
       else if (e.button === 0) App.mouseL = true;                    // primary = trigger (tip the kettle, activate things)
@@ -401,6 +411,7 @@ function stepXR(frame, pose, dt) {
     h.hover = alive ? Game.pick(h) : { obj: null, t: 4.3 };
     if (!alive) {
       h.laserOn = false; h.laserIdle = 0; h.stickX = 0; h.stickY = 0; h.tip = false;
+      if (Game.death.state === 'dying' && ((h.btnTrig && !h.prevTrig) || (h.btnSq && !h.prevSq))) Game.respawn();
       h.prevTrig = h.btnTrig; h.prevSq = h.btnSq;
       continue;
     }
@@ -635,21 +646,12 @@ function renderEye(viewProj, eye, camRight, camUp, camFwd) {
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   if ((Game.snowAmt === undefined ? 1 : Game.snowAmt) > 0.02) Game.snow.render(R.part);
   gl.blendFunc(gl.ONE, gl.ONE); Game.glow.render(R.part, gl);
-  // death caption: always on top of the world, beneath the fade
+  // death overlay first, caption on top (stays readable while waiting for a click), then revive fade
   const D = Game.death;
-  gl.disable(gl.DEPTH_TEST); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-  if (D.state === 'dying' && D.t > 0.3 && D.tex) {
-    const a = smoothstep(0.3, 0.55, D.t) * (1 - smoothstep(1.55, 1.85, D.t));
-    const w = 2.1, h = w * 300 / 1024;
-    const m = M4.basis(D.right[0] * w, D.right[1] * w, D.right[2] * w, D.up[0] * h, D.up[1] * h, D.up[2] * h, -D.fwd[0], -D.fwd[1], -D.fwd[2], D.pos[0], D.pos[1], D.pos[2]);
-    R.use(R.sprite); R.set('uViewProj', viewProj);
-    R.drawSprite(D.tex, m, a);
-  }
-  // overlay fades
   gl.disable(gl.DEPTH_TEST); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   R.use(R.fade);
   if (D.state === 'dying') {
-    const a = smoothstep(0.1, 1.15, D.t);
+    const a = smoothstep(0.08, DEATH_FADE, D.t);
     const col = D.cause === 'yeti' ? [0.085, 0.012, 0.012] : [0.03, 0.05, 0.1];
     R.set('uColor', [col[0], col[1], col[2], a]); R.set('uVignette', 0.35);
     gl.bindVertexArray(R.fadeVAO); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -662,6 +664,16 @@ function renderEye(viewProj, eye, camRight, camUp, camFwd) {
   if (Game.warmFlash > 0.01) {
     R.set('uColor', [1.0, 0.5, 0.18, Game.warmFlash * 0.26]); R.set('uVignette', 1.0);
     gl.bindVertexArray(R.fadeVAO); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+  if ((D.state === 'dying' || D.state === 'revive') && D.tex) {
+    const a = D.state === 'dying' ? smoothstep(0.08, 0.3, D.t) : 1 - smoothstep(0.05, 0.35, D.t);
+    if (a > 0.01) {
+      const w = 2.1, h = w * 300 / 1024;
+      const m = M4.basis(D.right[0] * w, D.right[1] * w, D.right[2] * w, D.up[0] * h, D.up[1] * h, D.up[2] * h, -D.fwd[0], -D.fwd[1], -D.fwd[2], D.pos[0], D.pos[1], D.pos[2]);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      R.use(R.sprite); R.set('uViewProj', viewProj);
+      R.drawSprite(D.tex, m, a);
+    }
   }
   gl.disable(gl.BLEND); gl.depthMask(true); gl.enable(gl.DEPTH_TEST);
 }
