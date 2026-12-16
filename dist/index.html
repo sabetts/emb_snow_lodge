@@ -2179,6 +2179,7 @@ const KETTLE_SPOUT = [0.286, 0.28, 0], CUP_RIM = [0, 0.125, 0], FL_LENS = [0, 0,
 // laser tether + interaction tuning
 const TETHER_MIN = 0.12, TETHER_MAX = 4.5, TETHER_SPEED = 1.6, SPIN_SPEED = 2.2;
 const LASER_IDLE = 5.0, LASER_RANGE = 4.5, JOY_DEAD = 0.2, HAND_REACH = 0.42, XR_WALK_SPEED = 5.0;
+const XR_ACCENT = [1.0, 0.62, 0.30], XR_HAND_EMISSIVE = [0.10, 0.062, 0.028];
 const DEATH_FADE = 0.55, REVIVE_TIME = 1.4;
 const YETI_EAT = 1.45;
 const ENV = {
@@ -2278,7 +2279,7 @@ function buildHandGeo(id) {
   const g = new Geo();
   const mirror = id === 'left' ? 1 : -1;
   const glove = [0.36, 0.30, 0.25], sleeve = [0.10, 0.12, 0.16];
-  const accent = id === 'left' ? [0.18, 0.62, 0.82] : [0.95, 0.52, 0.16];
+  const accent = XR_ACCENT;
   // cuff / wrist points back toward the arm (+Z); fingers point along the aim (-Z)
   g.tube([0, 0, 0.02], [0, 0.002, 0.15], 0.048, sleeve, 10, 0.058, true);
   g.push(); g.translate(0, 0.001, 0.045); g.rotX(PI / 2); g.torus(0.051, 0.010, 12, 5, accent); g.pop();
@@ -3739,6 +3740,16 @@ function expoStick(v) {
   if (a <= JOY_DEAD) return 0;
   return Math.sign(v) * Math.pow((a - JOY_DEAD) / (1 - JOY_DEAD), 1.5);
 }
+function aimHandMatrix(pos, rayD, upHint, fallbackUp, fallbackRight) {
+  // point the hand's fingers (local -Z) along the aim ray; keep wrist roll from the grip/head up vector
+  let upP = V.sub(upHint, V.scale(rayD, V.dot(upHint, rayD)));
+  if (V.len(upP) < 0.08) upP = V.sub(fallbackUp, V.scale(rayD, V.dot(fallbackUp, rayD)));
+  if (V.len(upP) < 0.08) upP = V.sub(fallbackRight, V.scale(rayD, V.dot(fallbackRight, rayD)));
+  if (V.len(upP) < 0.08) upP = [0, 1, 0];
+  const right = V.norm(V.cross(rayD, V.norm(upP)));
+  const up = V.norm(V.cross(right, rayD));
+  return M4.basis(right[0], right[1], right[2], up[0], up[1], up[2], -rayD[0], -rayD[1], -rayD[2], pos[0], pos[1], pos[2]);
+}
 function stepXR(frame, pose, dt) {
   const xr = App.xr, rig = App.rig, hands = App.hands, alive = Game.death.state === 'alive';
   const rigM = rigMatrix();
@@ -3759,17 +3770,15 @@ function stepXR(frame, pose, dt) {
     const rawO = M4.pos(rayM), rawD = V.norm(M4.dir(rayM, [0, 0, -1]));
     const flt = filterRay(h, rawO, rawD, dt);
     h.rayO = flt.o; h.rayD = flt.d;
-    if (gp) { h.mat = M4.mul(rigM, gp.transform.matrix); h.pos = M4.pos(h.mat); }
-    else {
+    if (gp) {
+      const gm = M4.mul(rigM, gp.transform.matrix);
+      h.pos = M4.pos(gm);
+      h.mat = aimHandMatrix(h.pos, h.rayD, V.norm(M4.dir(gm, [0, 1, 0])), headUp, headRight);
+    } else {
       // no grip pose (hand tracking / simple pointer): centre a hand on the aim ray and point it forward
-      const d = h.rayD, o = [h.rayO[0] + d[0] * 0.08, h.rayO[1] + d[1] * 0.08, h.rayO[2] + d[2] * 0.08];
-      let rt = V.cross(d, headUp);
-      if (V.len(rt) < 0.05) rt = V.cross(d, headRight);
-      if (V.len(rt) < 0.05) rt = [1, 0, 0];
-      rt = V.norm(rt);
-      const up2 = V.norm(V.cross(rt, d));
-      h.mat = M4.basis(rt[0], rt[1], rt[2], up2[0], up2[1], up2[2], -d[0], -d[1], -d[2], o[0], o[1], o[2]);
-      h.pos = o;
+      const d = h.rayD;
+      h.pos = [h.rayO[0] + d[0] * 0.08, h.rayO[1] + d[1] * 0.08, h.rayO[2] + d[2] * 0.08];
+      h.mat = aimHandMatrix(h.pos, d, headUp, headUp, headRight);
     }
     h.right = V.norm(M4.dir(h.mat, [1, 0, 0])); h.up = V.norm(M4.dir(h.mat, [0, 1, 0]));
     const pad = src.gamepad;
@@ -4002,8 +4011,7 @@ function renderEye(viewProj, eye, camRight, camUp, camFwd) {
     if (!h.xr || !h.active) continue;
     const hm = Game.handMeshes && Game.handMeshes[h.id];
     if (!hm) continue;
-    const he = h.id === 'left' ? [0.035, 0.075, 0.11] : [0.12, 0.065, 0.025];
-    R.drawMesh(hm, h.mat, { emissive: he });
+    R.drawMesh(hm, h.mat, { emissive: XR_HAND_EMISSIVE });
   }
   // XR lasers + reticles only; desktop just uses the DOM crosshair dot
   const alive = Game.death.state === 'alive';
@@ -4013,20 +4021,17 @@ function renderEye(viewProj, eye, camRight, camUp, camFwd) {
       const laserHeld = !!(h.held && h.heldMode === 'laser');
       if (h.held && !laserHeld) continue; // squeezed in the hand: no beam
       if (!h.held && !h.laserOn) continue; // trigger not holding the laser on
-      const col = h.id === 'left' ? [0.3, 0.75, 0.95] : [1.0, 0.62, 0.3];
-      let end, tone = null, rs = 0.02, fade = 1;
+      const col = XR_ACCENT;
+      let end, rs = 0.02, fade = 1;
       if (laserHeld) {
         const c = h.held.c || V.add(h.rayO, V.scale(h.rayD, h.grabDist));
         end = [c[0], c[1], c[2]];
-        tone = [1.0, 0.85, 0.42]; rs = 0.045;
+        rs = 0.045;
       } else {
         const ho = h.hover && h.hover.obj;
         const caps = ho ? Game.caps(ho) : null;
         const clickOnly = caps && caps.click && !caps.grab, both = caps && caps.click && caps.grab;
-        if (caps) {
-          tone = clickOnly ? [0.55, 0.9, 1.0] : (both ? [1.0, 0.97, 0.86] : [1.0, 0.85, 0.42]);
-          rs = clickOnly ? 0.036 : (both ? 0.05 : 0.045);
-        }
+        if (caps) rs = clickOnly ? 0.036 : (both ? 0.05 : 0.045);
         const tHit = caps ? Math.min(LASER_RANGE, h.hover.t + (ho.pickR || 0.2)) : LASER_RANGE;
         end = V.add(h.rayO, V.scale(h.rayD, tHit));
         if (!caps) fade = clamp(1 - (h.laserIdle - (LASER_IDLE - 0.35)) / 0.35, 0, 1); // dims out over the last ~0.3 s
@@ -4035,9 +4040,9 @@ function renderEye(viewProj, eye, camRight, camUp, camFwd) {
       if (len > 0.02 && fade > 0.01) {
         const mid = V.scale(V.add(h.rayO, end), 0.5);
         const lm = M4.mul(M4.mul(M4.translation(mid[0], mid[1], mid[2]), M4.alignY(d)), M4.scaling(0.006, len, 0.006));
-        R.drawMesh(Game.unitBox, lm, { unlit: true, tint: (tone || col.map(k => k * 0.75)).map(v => v * fade) });
+        R.drawMesh(Game.unitBox, lm, { unlit: true, tint: col.map(v => v * 0.78 * fade) });
       }
-      R.drawMesh(Game.unitSphere, M4.mul(M4.translation(end[0], end[1], end[2]), M4.scaling(rs, rs, rs)), { unlit: true, tint: (tone || col).map(v => v * fade) });
+      R.drawMesh(Game.unitSphere, M4.mul(M4.translation(end[0], end[1], end[2]), M4.scaling(rs, rs, rs)), { unlit: true, tint: col.map(v => v * fade) });
     }
   }
   // flashlight lens glow

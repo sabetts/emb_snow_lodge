@@ -225,6 +225,18 @@ const fb = await ev(() => {
 });
 log('fallback hand pose', fb);
 check('no-grip hand aligns to aim ray', fb.dot > 0.9999 && fb.cErr < 1e-4, fb);
+// a grip pose rolled 90 deg upward must still render the hand pointing along the aim ray
+const upGrip = await ev(() => {
+  X.use('right'); X.aim([4.6, 1.3, -3.4], [4.6, 1.75, -4.2]);
+  X.gMat = M4.mul(X.tMat, M4.rotX(PI / 2));
+  X.shot(4);
+  const h = X.h(), d = M4.dir(h.mat, [0, 0, -1]), dot = d[0] * h.rayD[0] + d[1] * h.rayD[1] + d[2] * h.rayD[2];
+  const out = { dot: +dot.toFixed(5), y: +h.rayD[1].toFixed(3), pos: M4.pos(h.mat).map(v => +v.toFixed(2)) };
+  X.gMat = X.tMat;
+  return out;
+});
+log('rolled grip hand pose', upGrip);
+check('grip pose roll does not tip hand upward', upGrip.dot > 0.9999, upGrip);
 // 10. mode-specific help: desktop keyboard/mouse only, VR controller-only
 const helpCopy = await ev(() => ({
   desk: HELP_DESKTOP, xr: HELP_XR, dp: DEATH_PROMPT_DESKTOP, xp: DEATH_PROMPT_XR,
