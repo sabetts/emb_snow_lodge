@@ -9,6 +9,7 @@
     "xr": "node xr.mjs",
     "yeti": "node yeti.mjs",
     "cave": "node cave.mjs",
+    "rave": "node rave.mjs",
     "visual": "node visual.mjs",
     "tour": "node tour.mjs"
   },
