@@ -2262,7 +2262,11 @@ function makeDeathCanvas(kind) {
   const big = kind === 'yeti' ? 'THE YETI ATE YOU' : 'THE SNOW ZOMBIE GOT YOU';
   const sub = kind === 'yeti' ? 'you woke him. try not to shine it in his eyes.' : 'he is slow. you are faster than that.';
   ctx.shadowColor = kind === 'yeti' ? 'rgba(255,60,40,0.9)' : 'rgba(120,200,255,0.85)'; ctx.shadowBlur = 26;
-  ctx.font = '900 96px "Arial Black", Impact, sans-serif'; ctx.fillStyle = kind === 'yeti' ? '#ffd7c4' : '#d9f0ff';
+  // shrink the title until it fits the full card width (so "YOU" is never cropped off)
+  let fs = 96;
+  ctx.font = `900 ${fs}px "Arial Black", Impact, sans-serif`;
+  while (fs > 40 && ctx.measureText(big).width > 960) { fs -= 2; ctx.font = `900 ${fs}px "Arial Black", Impact, sans-serif`; }
+  ctx.fillStyle = kind === 'yeti' ? '#ffd7c4' : '#d9f0ff';
   ctx.fillText(big, 512, 100);
   ctx.shadowBlur = 10; ctx.font = 'italic 600 36px Georgia, serif'; ctx.fillStyle = '#f2e6d0';
   ctx.fillText(sub, 512, 188);
