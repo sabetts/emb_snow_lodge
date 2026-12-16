@@ -34,7 +34,7 @@ function boot() {
     App.started = true; startEl.classList.add('hide');
     startAudio();
     dot.style.display = 'block';
-    hint.textContent = 'WASD move · SHIFT sprint · MOUSE look · HOLD CLICK or E to grab';
+    hint.textContent = 'WASD move · SHIFT sprint · MOUSE look · HOLD CLICK/E grab · Q left hand · SPACE raise to sip';
     hint.classList.remove('fade');
     App.hintTimer = setTimeout(() => hint.classList.add('fade'), 11000);
     canvas.requestPointerLock && canvas.requestPointerLock();
@@ -191,14 +191,19 @@ async function enterVR() {
     let refSpace = null, yOff = 0;
     try { refSpace = await session.requestReferenceSpace('local-floor'); } catch (e) { refSpace = await session.requestReferenceSpace('local'); yOff = 1.66; }
     xr.session = session; xr.layer = layer; xr.refSpace = refSpace; xr.yOff = yOff; xr.active = true; xr.last = 0; xr.turnCd = 0;
-    for (const h of App.hands) { h.active = false; h.held = null; h.prevGrab = false; }
+    // put down anything held on desktop before handing control to the controllers
+    Game.releaseHands(false);
+    for (const h of App.hands) { h.active = false; h.prevGrab = false; h.grabInput = false; h.stickX = 0; h.stickY = 0; h.raise = 0; }
     App.mouseDown = false; App.dragging = false; App.keys = {};
     if (document.pointerLockElement) document.exitPointerLock();
     App.ui.startEl.classList.add('hide');
     App.ui.dot.style.display = 'none'; App.ui.hint.style.display = 'none'; App.ui.vrbtn.style.display = 'none';
+    session.addEventListener('selectstart', (e) => { if (e.inputSource) e.inputSource._embSelect = true; });
+    session.addEventListener('selectend', (e) => { if (e.inputSource) e.inputSource._embSelect = false; });
     session.addEventListener('end', () => {
       xr.active = false; xr.session = null; xr.layer = null; xr.refSpace = null;
-      for (const h of App.hands) { if (h.held) { const o = h.held; h.held = null; o.held = null; } h.active = false; h.prevGrab = false; }
+      Game.releaseHands(false);
+      for (const h of App.hands) { h.active = false; h.prevGrab = false; h.grabInput = false; h.stickX = 0; h.stickY = 0; h.hover = null; }
       App.lastDesktopT = performance.now();
       App.ui.vrbtn.style.display = 'block';
       App.ui.dot.style.display = 'block'; App.ui.hint.style.display = '';
@@ -260,13 +265,13 @@ function stepXR(frame, pose, dt) {
       const ax = pad.axes || [];
       if (ax.length >= 4) { sx = ax[2] || 0; sy = ax[3] || 0; } else { sx = ax[0] || 0; sy = ax[1] || 0; }
     }
+    // sources without a gamepad (hand tracking, simple pointers) use session select events
+    if (!pad) grab = !!src._embSelect;
     h.grabInput = grab && alive; h.stickX = sx; h.stickY = sy;
-    // selectstart/selectend fallback for controllers without gamepads
-    if (!pad) { if (src._selStart) { h.grabInput = true; src._selStart = false; } if (src._selEnd) { h.grabInput = false; src._selEnd = false; } }
     if (slot === 0) anyLeft = true;
   }
   for (const h of hands) {
-    if (!h.active) { h.prevGrab = false; h.hover = { obj: null, t: 4.3 }; continue; }
+    if (!h.active) { if (h.held) Game.onTriggerUp(h); h.prevGrab = false; h.grabInput = false; h.stickX = 0; h.stickY = 0; h.hover = { obj: null, t: 4.3 }; continue; }
     if (h.grabInput && !h.prevGrab) { if (alive) Game.onTriggerDown(h); }
     else if (!h.grabInput && h.prevGrab) { if (h.held) Game.onTriggerUp(h); h.prevGrab = false; h.grabInput = false; }
     h.prevGrab = h.grabInput;
@@ -293,9 +298,10 @@ function stepXR(frame, pose, dt) {
     const dx = head[0] - rig.pos[0], dzz = head[2] - rig.pos[2];
     const c = Math.cos(delta), s = Math.sin(delta);
     const nx = c * dx + s * dzz, nz = -s * dx + c * dzz;
+    const oldYaw = rig.yaw, ox = rig.pos[0], oz = rig.pos[2];
     rig.yaw += delta; rig.pos[0] = head[0] - nx; rig.pos[2] = head[2] - nz;
-    // rotate a held camera-independent context on the spot; push out of walls if needed
-    if (collideHits(rig.pos[0], rig.pos[2], 0.25)) { rig.pos[0] = head[0]; rig.pos[2] = head[2]; }
+    // rotating the play-space origin can push it into a collider: cancel the snap rather than teleport
+    if (collideHits(rig.pos[0], rig.pos[2], 0.25)) { rig.yaw = oldYaw; rig.pos[0] = ox; rig.pos[2] = oz; }
     xr.turnCd = 0.32;
   }
   const ctx = { rigPos: rig.pos, rigYaw: rig.yaw, headPos: head, headFwd, headRight, headUp, time: performance.now() / 1000 };
@@ -304,15 +310,18 @@ function stepXR(frame, pose, dt) {
 }
 function drawXR(pose) {
   const R = App.renderer, gl = R.gl, xr = App.xr, rig = App.rig, layer = xr.layer;
-  gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
-  clearTarget(gl, null, gl.drawingBufferWidth, gl.drawingBufferHeight);
+  const fb = layer.framebuffer;
+  // clear the XR layer's framebuffer and keep it bound for every eye
+  clearTarget(gl, fb, gl.drawingBufferWidth, gl.drawingBufferHeight);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
   const rigM = rigMatrix(), rigInv = M4.invert(rigM);
   for (const view of pose.views) {
     const vp = layer.getViewport(view);
     gl.viewport(vp.x, vp.y, vp.width, vp.height);
     gl.enable(gl.DEPTH_TEST);
+    // camera world pose = rigM * headPose, so world->view = headPose^-1 * rigM^-1
     const viewM = M4.invert(view.transform.matrix);
-    const cam = M4.mul(rigInv, viewM);
+    const cam = M4.mul(viewM, rigInv);
     const viewProj = M4.mul(view.projectionMatrix, cam);
     const eye = M4.pos(M4.mul(rigM, view.transform.matrix));
     const camRight = [cam[0], cam[4], cam[8]], camUp = [cam[1], cam[5], cam[9]];
@@ -424,7 +433,8 @@ function renderEye(viewProj, eye, camRight, camUp, camFwd) {
   }
   // particles
   R.use(R.part); R.set('uViewProj', viewProj); R.set('uCamRight', camRight); R.set('uCamUp', camUp);
-  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); Game.snow.render(R.part);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  if ((Game.snowAmt === undefined ? 1 : Game.snowAmt) > 0.02) Game.snow.render(R.part);
   gl.blendFunc(gl.ONE, gl.ONE); Game.glow.render(R.part, gl);
   // death caption: always on top of the world, beneath the fade
   const D = Game.death;

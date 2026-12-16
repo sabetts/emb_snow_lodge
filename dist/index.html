@@ -903,7 +903,7 @@ const PAL = {
   snow: [0.62, 0.68, 0.83], snowDim: [0.46, 0.52, 0.68], snowTop: [0.74, 0.80, 0.93],
   wood: [0.27, 0.16, 0.09], woodDark: [0.15, 0.09, 0.055], woodLight: [0.44, 0.30, 0.17], woodWarm: [0.36, 0.22, 0.11],
   floor: [0.28, 0.18, 0.10],
-  stone: [0.27, 0.28, 0.33], stoneDark: [0.15, 0.15, 0.18], rock: [0.34, 0.39, 0.54], rockDark: [0.24, 0.28, 0.42],
+  stone: [0.27, 0.28, 0.33], stoneDark: [0.15, 0.15, 0.18], rock: [0.42, 0.47, 0.62], rockDark: [0.27, 0.32, 0.46],
   pine: [0.04, 0.10, 0.09], pineSnow: [0.36, 0.44, 0.58],
   iron: [0.065, 0.065, 0.075], steel: [0.55, 0.60, 0.68], rubber: [0.035, 0.035, 0.045],
   ice: [0.52, 0.76, 0.94], iceLight: [0.80, 0.92, 1.0], iceDeep: [0.28, 0.52, 0.84],
@@ -1251,6 +1251,10 @@ function buildLodge(g, glow, warmGlow) {
     g.push(); g.translate(s * 2.2, 2.2, 7.22); g.box(0.2, 0.04, 0.2, PAL.iron); g.pop();
   }
   g.push(); g.translate(0, 2.5, 6.68); g.rotX(0.13); g.box(5.2, 0.14, 1.9, PAL.woodDark, { top: PAL.snowTop }); g.pop();
+  // rooftop neon board riding above the porch roof
+  g.push(); g.translate(0, 3.06, 7.47); g.box(4.06, 1.16, 0.12, PAL.woodDark); g.pop();
+  g.push(); g.translate(0, 3.69, 7.47); g.box(4.18, 0.09, 0.24, PAL.woodDark, { top: PAL.snowTop }); g.pop();
+  for (const s of [-1.55, 1.55]) { g.push(); g.translate(s, 2.36, 7.42); g.box(0.2, 0.3, 0.66, PAL.woodDark); g.pop(); }
   // snow bank against walls
   for (const s of [-1, 1]) {
     g.push(); g.translate(s * 6.7, -0.1, 0); g.scale(0.9, 0.55, 5.4); g.sphere(1, 9, 5, PAL.snow); g.pop();
@@ -1748,8 +1752,9 @@ function buildCave(g, glow) {
     g.push(); g.translate(x, y, z); g.rotX(PI); g.cone(0.08, len, 6, [0.62, 0.82, 0.97], { capBot: false }); g.pop();
   }
   g.ellipsoid(1.9, 7.74, 37.55, 3.1, 0.5, 1.0, 10, 5, PAL.snow);
-  g.ellipsoid(-0.55, 3.5, 37.2, 1.0, 0.6, 0.55, 8, 5, PAL.snow);
-  g.ellipsoid(4.35, 3.5, 37.2, 1.0, 0.6, 0.55, 8, 5, PAL.snow);
+  g.ellipsoid(1.9, 3.7, 37.12, 2.85, 0.42, 0.34, 12, 5, PAL.snowTop);
+  g.ellipsoid(-0.55, 3.55, 37.08, 1.15, 0.72, 0.5, 9, 5, PAL.snow);
+  g.ellipsoid(4.35, 3.55, 37.08, 1.15, 0.72, 0.5, 9, 5, PAL.snow);
   g.ellipsoid(-4.2, 0.4, 37.1, 3.4, 0.75, 1.5, 9, 5, PAL.snow);
   g.ellipsoid(8.2, 0.4, 37.1, 3.4, 0.75, 1.5, 9, 5, PAL.snow);
   g.ellipsoid(1.9, 0.25, 36.9, 4.6, 0.35, 0.8, 10, 5, PAL.snowDim);
@@ -1814,8 +1819,8 @@ function buildWorld(renderer) {
   buildFuselage(g, glow, dRings, dTiles, dDisco);
   buildCave(g, glow);
   // lanterns around the courtyard & plaza
-  for (const [lx, lz] of [[-5.6, 9.6], [5.6, 9.6], [6.2, 20.6], [-6.4, 22.6], [8.6, 31.8], [2.2, 33.2]]) addLantern(g, glow, lx, lz, 2.25);
-  colCircle(-5.6, 9.6, 0.2); colCircle(5.6, 9.6, 0.2); colCircle(6.2, 20.6, 0.2); colCircle(-6.4, 22.6, 0.2); colCircle(8.6, 31.8, 0.2); colCircle(2.2, 33.2, 0.2);
+  for (const [lx, lz] of [[-5.6, 9.6], [5.6, 9.6], [6.2, 20.6], [-6.4, 22.6], [8.6, 31.8], [3.6, 34.6]]) addLantern(g, glow, lx, lz, 2.25);
+  colCircle(-5.6, 9.6, 0.2); colCircle(5.6, 9.6, 0.2); colCircle(6.2, 20.6, 0.2); colCircle(-6.4, 22.6, 0.2); colCircle(8.6, 31.8, 0.2); colCircle(3.6, 34.6, 0.2);
   // NPCs (war-story tellers)
   const teller = (name, x, z, yaw, pose, o) => {
     const head = addCyclist(g, x, z, yaw, pose, o);
@@ -1831,7 +1836,7 @@ function buildWorld(renderer) {
   const dj = World.tellers[5]; dj.pos[1] = 0.98;
 
   // signs
-  World.signs.push({ id: 'lodge', pos: [0, 3.02, 5.48], yaw: 0, w: 3.9, h: 1.1 });
+  World.signs.push({ id: 'lodge', pos: [0, 3.06, 7.57], yaw: 0, w: 3.95, h: 1.11 });
   World.signs.push({ id: 'stories', pos: [-3.95, 2.05, 4.9], yaw: PI, w: 1.85, h: 0.5 });
   World.signs.push({ id: 'coffee', pos: [5.86, 2.55, -2.5], yaw: -PI / 2, w: 1.25, h: 0.46 });
 
@@ -1930,10 +1935,11 @@ function wrapText(ctx, text, maxW) {
   return lines;
 }
 function spaced(ctx, text, x, y, spacing, align) {
-  let total = 0; for (const ch of text) total += ctx.measureText(ch).width + spacing;
-  total -= spacing;
-  let cx = align === 'center' ? x - total / 2 : x;
-  for (const ch of text) { ctx.fillText(ch, cx, y); cx += ctx.measureText(ch).width + spacing; }
+  const oldAlign = ctx.textAlign, oldSp = ctx.letterSpacing;
+  ctx.letterSpacing = spacing + 'px';
+  ctx.textAlign = align === 'center' ? 'center' : 'left';
+  ctx.fillText(text, align === 'center' ? x + spacing / 2 : x, y);
+  ctx.letterSpacing = oldSp; ctx.textAlign = oldAlign;
 }
 function plankBg(ctx, w, h, base, border) {
   ctx.fillStyle = base; rr(ctx, 4, 4, w - 8, h - 8, 16); ctx.fill();
@@ -2217,7 +2223,7 @@ function initGame(renderer, sfx) {
     s.h = s.w * cv.height / cv.width;
   }
   // tellers
-  for (const t of World.tellers) { t.lines = STORIES[t.name] || ['...']; t.idx = (Math.random() * t.lines.length) | 0; t.timer = 0; t.tex = null; t.alpha = 0; t.model = M4.create(); t.w = 1.15; t.h = 0.4; }
+  for (const t of World.tellers) { t.lines = STORIES[t.name] || ['...']; t.idx = (Math.random() * t.lines.length) | 0; t.timer = 0; t.tex = null; t.alpha = 0; t.model = M4.create(); t.w = 1.3; t.h = 0.44; }
   // death texts
   Game.deathTex = { yeti: renderer.makeTexture(makeDeathCanvas('yeti')), zombie: renderer.makeTexture(makeDeathCanvas('zombie')) };
 
@@ -2368,11 +2374,11 @@ Game.update = function (dt, ctx) {
   updateZombie(dt, ctx);
   updateFireworks(dt, ctx);
   Game.glow.update(dt);
-  // weather
+  // weather: snow blows outside, shelter fades it out indoors
   const gust = sfx && sfx.ready ? sfx.gust : (0.5 + 0.5 * Math.sin(Game.time * 0.6));
   const outdoor = zone === 'outdoor';
-  const windStr = outdoor ? 1 : (zone === 'lodge' || zone === 'rave') ? 0.25 : 0.6;
-  Game.snow.update(dt, ctx.headPos[0], ctx.headPos[2], -1.6 * (0.5 + gust) * windStr * 1.4, 0.9 * (0.4 + gust) * windStr * 1.2, Game.time, 0.35 + 0.65 * (outdoor ? 1 : 0.15));
+  Game.snowAmt = damp(Game.snowAmt === undefined ? 1 : Game.snowAmt, outdoor ? 1 : 0, 5, dt);
+  Game.snow.update(dt, ctx.headPos[0], ctx.headPos[2], -1.6 * (0.5 + gust) * 1.4, 0.9 * (0.4 + gust) * 1.2, Game.time, Game.snowAmt);
   updateEnvOut(dt, zone, gust);
   updateAudio(dt, ctx, zone, gust);
   updateStories(dt, ctx);
@@ -2449,8 +2455,8 @@ function updateObjects(dt, ctx) {
   const ko = Game.kettleObj, kModel = ko.model;
   if (K.onStove && !ko.held && Game.fire.fuel > 0 && K.water > 0) {
     K.boil = Math.min(1, K.boil + dt / 11 * (0.62 + 0.5 * Game.fire.strength));
-  } else if (K.onStove && !ko.held && K.water > 0) {
-    K.boil = Math.min(1, K.boil + dt / 45 * 0.25); // warm stove keeps it creeping
+  } else if (K.onStove && !ko.held && K.water > 0 && Game.fire.fuel > 0) {
+    K.boil = Math.min(1, K.boil + dt / 45 * 0.25); // embers keep it creeping
   } else {
     K.boil = Math.max(0, K.boil - dt / 38);
   }
@@ -2462,19 +2468,19 @@ function updateObjects(dt, ctx) {
       Game.glow.spawn(spout[0] + rand(-0.015, 0.015), spout[1], spout[2] + rand(-0.015, 0.015), rand(-0.08, 0.08) + 0.12, rand(0.4, 0.85), rand(-0.08, 0.08), rand(0.9, 1.5), 0.035, 0.17, [0.82, 0.88, 0.98], 0.32, -0.2, 0.9);
     });
   }
-  // pour check
-  let pouring = false, cupFilling = false;
+  // pour check: only tip the kettle when the cup is actually sitting under the filter with room for more coffee
+  let pouring = false;
   const slot = L.filterSlot;
-  if (ko.held && K.water > 0 && K.boil > 0.45) {
+  const cupReady = C.underFilter && !Game.cupObj.held && C.fill < 0.995;
+  if (ko.held && K.water > 0 && K.boil > 0.45 && cupReady) {
     const dx = spout[0] - slot[0], dz = spout[2] - slot[2];
     if (dx * dx + dz * dz < 0.24 * 0.24 && spout[1] > slot[1] + 0.16 && spout[1] < slot[1] + 0.85) {
       pouring = true;
-      K.water = Math.max(0, K.water - dt / 3.4);
-      const co = Game.cupObj;
-      if (C.underFilter && !co.held) { C.fill = Math.min(1, C.fill + dt / 3.4); cupFilling = true; }
+      const flow = Math.min(dt / 3.4, K.water, 1 - C.fill);
+      K.water = Math.max(0, K.water - flow);
+      C.fill = Math.min(1, C.fill + flow);
       emitRate('pour', 46, dt, () => {
-        const cc = cupFilling ? [0.5, 0.34, 0.2] : [0.72, 0.82, 0.95];
-        Game.glow.spawn(spout[0] + rand(-0.012, 0.012), spout[1] - 0.01, spout[2] + rand(-0.012, 0.012), rand(-0.04, 0.04), -1.35, rand(-0.04, 0.04), 0.2, 0.02, 0.012, cc, 0.75, 3.2, 0.1);
+        Game.glow.spawn(spout[0] + rand(-0.012, 0.012), spout[1] - 0.01, spout[2] + rand(-0.012, 0.012), rand(-0.04, 0.04), -1.35, rand(-0.04, 0.04), 0.2, 0.02, 0.012, [0.5, 0.34, 0.2], 0.75, 3.2, 0.1);
       });
       emitRate('psteam', 10, dt, () => {
         Game.glow.spawn(slot[0] + rand(-0.05, 0.05), slot[1] + 0.09, slot[2] + rand(-0.05, 0.05), rand(-0.1, 0.1), rand(0.3, 0.6), rand(-0.1, 0.1), rand(0.8, 1.4), 0.03, 0.15, [0.82, 0.86, 0.95], 0.22, -0.1, 0.8);
@@ -2520,10 +2526,24 @@ Game.getSpot = function () {
   const fo = Game.flashObj;
   if (!fo.held) return _spotState;
   const h = fo.held;
-  _spotState.pos = V.add(h.rayO, V.scale(h.rayD, 0.1));
+  // beam leaves the visible lens, pointing along the hand's aim ray
+  _spotState.pos = M4.point(fo.model, FL_LENS);
   _spotState.dir = h.rayD;
   _spotState.right = h.right;
   return _spotState;
+};
+// put down everything currently held (used when entering / leaving VR; returnHome restores initial spots)
+Game.releaseHands = function (returnHome) {
+  for (const o of Game.objs) {
+    if (!o.held) continue;
+    const hand = o.held; o.held = null;
+    if (hand) hand.held = null;
+    if (o.kind === 'kettle') Game.kettle.onStove = false;
+    if (o.kind === 'cup') Game.cup.underFilter = false;
+    if (returnHome) { o.pos = o.home.slice(); o.yaw = o.homeYaw; o.respawnT = 0; o.active = true; o.enabled = true; restModel(o); }
+    else { dropToFloor(o, hand || { pos: o.pos, yaw: 0 }); o.model = M4.mul(M4.translation(o.pos[0], o.pos[1], o.pos[2]), M4.rotY(o.yaw)); objC(o); }
+  }
+  for (const h of Game.hands) { h.held = null; h.grabInput = false; }
 };
 
 // ---------- input actions ----------
@@ -2568,7 +2588,10 @@ Game.onTriggerUp = function (hand) {
   if (o.kind === 'kettle') {
     const B = L.burner, dx = hp[0] - B[0], dz = hp[2] - B[2];
     if (dx * dx + dz * dz < 0.55 * 0.55 && hp[1] > 0.72 && hp[1] < 1.5) {
-      o.pos = [B[0], 0.993, B[2]]; o.yaw = 0; o.model = M4.mul(M4.translation(B[0], 0.993, B[2]), M4.rotY(0)); Game.kettle.onStove = true; Game.sfx.clunk(); return;
+      o.pos = [B[0], 0.993, B[2]]; o.yaw = 0; o.model = M4.mul(M4.translation(B[0], 0.993, B[2]), M4.rotY(0)); Game.kettle.onStove = true;
+      // an emptied kettle set back on the stove has been refilled from the water jug
+      if (Game.kettle.water < 0.06) { Game.kettle.water = 1; Game.kettle.boil = 0; }
+      Game.sfx.clunk(); return;
     }
     dropToFloor(o, hand); Game.kettle.onStove = false; Game.sfx.drop(); return;
   }
@@ -2627,21 +2650,30 @@ function updateYeti(dt, ctx) {
 }
 
 // ---------- zombie ----------
+function zombieLOS(ax, az, bx, bz) {
+  // are there solid box colliders (walls, counters, hull) between these two ground points?
+  for (let i = 1; i < 7; i++) {
+    const t = i / 7, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+    for (const c of World.colliders) if (c.t === 'b' && x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1) return false;
+  }
+  return true;
+}
 function updateZombie(dt, ctx) {
   const Z = Game.zombie, p = ctx.rigPos;
   if (!Z.pos) { Z.pos = [L.zombieSpawn[0], 0, L.zombieSpawn[2]]; Z.wp = 0; }
+  if (Z.lastX === undefined) { Z.lastX = Z.pos[0]; Z.lastZ = Z.pos[2]; Z.stuckT = 0; Z.side = 1; }
   Z.t += dt;
   const zone = Game.zone;
   const outside = zone === 'outdoor' || zone === 'cave';
   const dpx = p[0] - Z.pos[0], dpz = p[2] - Z.pos[2], dp = Math.hypot(dpx, dpz);
-  let tx, tz, speed = 0.95;
+  let tx, tz, speed = 0.95, chasing = false;
   if (outside && dp < 15 && Game.death.state === 'alive') {
-    tx = p[0]; tz = p[2]; speed = 1.5;
-    if (dp < 6) speed = 1.85; // closes in, but sprinting (5.2 m/s) still beats him
+    tx = p[0]; tz = p[2]; speed = 1.5; chasing = true;
+    if (dp < 6) speed = 1.85; // closes in, but sprinting (5.0 m/s) still beats him
   } else {
-    const wp = ZOMBIE_WP[Z.wp];
+    const wp = ZOMBIE_WP[(Z.wp || 0) % ZOMBIE_WP.length];
     const dwx = wp[0] - Z.pos[0], dwz = wp[1] - Z.pos[2];
-    if (dwx * dwx + dwz * dwz < 0.8 * 0.8) Z.wp = (Z.wp + 1) % ZOMBIE_WP.length;
+    if (dwx * dwx + dwz * dwz < 0.8 * 0.8) Z.wp = ((Z.wp || 0) + 1) % ZOMBIE_WP.length;
     tx = wp[0]; tz = wp[1];
   }
   const dx = tx - Z.pos[0], dz = tz - Z.pos[2], dl = Math.hypot(dx, dz) || 1;
@@ -2649,13 +2681,22 @@ function updateZombie(dt, ctx) {
     slideMove(Z.pos, (dx / dl) * speed * dt, (dz / dl) * speed * dt, 0.36, false);
     Z.yaw = Z.yaw + angleDiff(Z.yaw, yawTo(dx / dl, dz / dl)) * Math.min(1, dt * 5);
   }
+  // unstick: if he barely moved while trying to walk, sidestep (chase) or skip this waypoint (patrol)
+  const moved = Math.hypot(Z.pos[0] - Z.lastX, Z.pos[2] - Z.lastZ);
+  if (moved < speed * dt * 0.3) Z.stuckT += dt; else Z.stuckT = Math.max(0, Z.stuckT - dt * 1.5);
+  Z.lastX = Z.pos[0]; Z.lastZ = Z.pos[2];
+  if (Z.stuckT > 0.6) {
+    if (chasing) slideMove(Z.pos, (-dz / dl) * Z.side * speed * dt * 2.5, (dx / dl) * Z.side * speed * dt * 2.5, 0.36, false);
+    else Z.wp = ((Z.wp || 0) + 1) % ZOMBIE_WP.length;
+    Z.side = -Z.side; Z.stuckT = 0.15; Z.lastX = Z.pos[0]; Z.lastZ = Z.pos[2];
+  }
   Z.bob = Math.abs(Math.sin(Z.t * 3.4)) * 0.07;
   Z.sway = Math.sin(Z.t * 1.7) * 0.13;
   Z.lean = 0.2 + Math.sin(Z.t * 2.3) * 0.05;
-  // catch
+  // catch: needs to be close AND have a clear line (no grabbing through shed walls)
   if (Game.death.state === 'alive' && outside) {
     const dd = Math.hypot(p[0] - Z.pos[0], p[2] - Z.pos[2]);
-    if (dd < 1.0 && p[1] < 0.9) kill('zombie');
+    if (dd < 1.0 && p[1] < 0.9 && zombieLOS(Z.pos[0], Z.pos[2], p[0], p[2])) kill('zombie');
   }
 }
 function angleDiff(a, b) { let d = (b - a) % TAU; if (d > PI) d -= TAU; if (d < -PI) d += TAU; return d; }
@@ -2771,28 +2812,39 @@ function updateLights() {
 
 // ---------- stories ----------
 function updateStories(dt, ctx) {
-  const t = ctx.time;
+  // only the closest teller in range speaks, so bubbles never pile up on each other or on signs
+  let nearest = null, nd = 4.7;
+  const canTalk = Game.death.state === 'alive' && Game.zone !== 'cave';
+  if (canTalk) {
+    for (const tl of World.tellers) {
+      const d = V.dist(tl.head, ctx.headPos);
+      if (d < nd) { nd = d; nearest = tl; }
+    }
+  }
   for (const tl of World.tellers) {
     const d = V.dist(tl.head, ctx.headPos);
-    const show = d < 5.2 && !Game.catching && Game.death.state === 'alive' && Game.zone !== 'cave';
-    if (show) {
+    if (tl === nearest) {
       tl.timer -= dt;
       if (tl.timer <= 0) {
-        tl.idx = (tl.idx + 1) % tl.lines.length; tl.timer = 8.5;
-        const cv = makeSpeechCanvas(tl.name, tl.lines[tl.idx]);
+        tl.idx = (tl.idx + 1) % tl.lines.length;
+        const line = tl.lines[tl.idx];
+        tl.timer = 6.5 + line.length * 0.05; // long stories stay up long enough to read
+        const cv = makeSpeechCanvas(tl.name, line);
         if (tl.tex) Game.renderer.deleteTexture(tl.tex);
         tl.tex = Game.renderer.makeTexture(cv);
         tl.h = tl.w * cv.height / cv.width;
       }
       tl.alpha = damp(tl.alpha, 1, 6, dt);
-    } else { tl.alpha = damp(tl.alpha, 0, 8, dt); tl.timer = Math.min(tl.timer, 0.6); if (tl.alpha < 0.02) tl.timer = 0; }
+    } else {
+      tl.alpha = damp(tl.alpha, 0, 9, dt);
+      if (tl.alpha < 0.03) tl.timer = 0; // next visit starts a fresh story
+    }
     if (tl.alpha > 0.02 && tl.tex) {
       const dx = ctx.headPos[0] - tl.head[0], dz = ctx.headPos[2] - tl.head[2];
       const l = Math.hypot(dx, dz) || 1, rx = dz / l, rz = -dx / l;
-      const w = tl.w, h = tl.h, cx = tl.head[0], cy = tl.head[1] + 0.38 + h * 0.5, cz = tl.head[2];
-      const f = tl.alpha * clamp((5.4 - d) / 1.2, 0, 1);
+      const w = tl.w, h = tl.h, cx = tl.head[0], cy = tl.head[1] + 0.34 + h * 0.5, cz = tl.head[2];
+      tl.alphaDraw = tl.alpha * clamp((4.9 - d) / 0.9, 0, 1);
       tl.model = new Float32Array([rx * w, 0, rz * w, 0, 0, h, 0, 0, dx / l, 0, dz / l, 0, cx, cy, cz, 1]);
-      tl.alphaDraw = f;
     } else tl.alphaDraw = 0;
   }
 }
@@ -2819,8 +2871,9 @@ function updateAudio(dt, ctx, zone, gust) {
   const inside = zone === 'rave';
   const dc = Math.hypot(ctx.rigPos[0] - F.x, ctx.rigPos[2] - 26);
   let far = clamp(1 - (dc - 3.5) / 27, 0, 1); far = far * far * 0.72;
-  st.raveIn = inside ? 1 : (zone === 'lodge' || zone === 'igloo' || zone === 'cave') ? 0 : 0;
+  st.raveIn = inside ? 1 : 0;
   st.raveFar = inside ? 0 : far;
+  sfx.update(dt); // drive all continuous gains (music, wind, crackle timers, whistle, zombie groans)
 }
 
 // ---------- death & reset ----------
@@ -2860,10 +2913,10 @@ function resetWorld() {
   fw.active = false; fw.rockets = []; fw.bursts = []; fw.showT = 0;
   Y.state = 'sleep'; Y.wake = 0; Y.t = 0;
   Z.pos = [L.zombieSpawn[0], 0, L.zombieSpawn[2]]; Z.wp = 0; Z.yaw = 0; Z.t = rand(0, 10);
-  for (const h of Game.hands) h.held = null;
-  for (const tl of World.tellers) { tl.timer = 0; tl.alpha = 0; tl.timer = 0; }
+  Z.lastX = undefined; Z.lastZ = undefined; Z.stuckT = 0; Z.side = 1;
+  for (const h of Game.hands) { h.held = null; h.grabInput = false; h.prevGrab = false; h.raise = 0; }
+  for (const tl of World.tellers) { tl.timer = 0; tl.alpha = 0; tl.alphaDraw = 0; }
   Game.warmFlash = 0; Game.shake = 0; Game.acc = {};
-  Game.snow.warm = true;
 }
 
 
@@ -2904,7 +2957,7 @@ function boot() {
     App.started = true; startEl.classList.add('hide');
     startAudio();
     dot.style.display = 'block';
-    hint.textContent = 'WASD move · SHIFT sprint · MOUSE look · HOLD CLICK or E to grab';
+    hint.textContent = 'WASD move · SHIFT sprint · MOUSE look · HOLD CLICK/E grab · Q left hand · SPACE raise to sip';
     hint.classList.remove('fade');
     App.hintTimer = setTimeout(() => hint.classList.add('fade'), 11000);
     canvas.requestPointerLock && canvas.requestPointerLock();
@@ -3061,14 +3114,19 @@ async function enterVR() {
     let refSpace = null, yOff = 0;
     try { refSpace = await session.requestReferenceSpace('local-floor'); } catch (e) { refSpace = await session.requestReferenceSpace('local'); yOff = 1.66; }
     xr.session = session; xr.layer = layer; xr.refSpace = refSpace; xr.yOff = yOff; xr.active = true; xr.last = 0; xr.turnCd = 0;
-    for (const h of App.hands) { h.active = false; h.held = null; h.prevGrab = false; }
+    // put down anything held on desktop before handing control to the controllers
+    Game.releaseHands(false);
+    for (const h of App.hands) { h.active = false; h.prevGrab = false; h.grabInput = false; h.stickX = 0; h.stickY = 0; h.raise = 0; }
     App.mouseDown = false; App.dragging = false; App.keys = {};
     if (document.pointerLockElement) document.exitPointerLock();
     App.ui.startEl.classList.add('hide');
     App.ui.dot.style.display = 'none'; App.ui.hint.style.display = 'none'; App.ui.vrbtn.style.display = 'none';
+    session.addEventListener('selectstart', (e) => { if (e.inputSource) e.inputSource._embSelect = true; });
+    session.addEventListener('selectend', (e) => { if (e.inputSource) e.inputSource._embSelect = false; });
     session.addEventListener('end', () => {
       xr.active = false; xr.session = null; xr.layer = null; xr.refSpace = null;
-      for (const h of App.hands) { if (h.held) { const o = h.held; h.held = null; o.held = null; } h.active = false; h.prevGrab = false; }
+      Game.releaseHands(false);
+      for (const h of App.hands) { h.active = false; h.prevGrab = false; h.grabInput = false; h.stickX = 0; h.stickY = 0; h.hover = null; }
       App.lastDesktopT = performance.now();
       App.ui.vrbtn.style.display = 'block';
       App.ui.dot.style.display = 'block'; App.ui.hint.style.display = '';
@@ -3130,13 +3188,13 @@ function stepXR(frame, pose, dt) {
       const ax = pad.axes || [];
       if (ax.length >= 4) { sx = ax[2] || 0; sy = ax[3] || 0; } else { sx = ax[0] || 0; sy = ax[1] || 0; }
     }
+    // sources without a gamepad (hand tracking, simple pointers) use session select events
+    if (!pad) grab = !!src._embSelect;
     h.grabInput = grab && alive; h.stickX = sx; h.stickY = sy;
-    // selectstart/selectend fallback for controllers without gamepads
-    if (!pad) { if (src._selStart) { h.grabInput = true; src._selStart = false; } if (src._selEnd) { h.grabInput = false; src._selEnd = false; } }
     if (slot === 0) anyLeft = true;
   }
   for (const h of hands) {
-    if (!h.active) { h.prevGrab = false; h.hover = { obj: null, t: 4.3 }; continue; }
+    if (!h.active) { if (h.held) Game.onTriggerUp(h); h.prevGrab = false; h.grabInput = false; h.stickX = 0; h.stickY = 0; h.hover = { obj: null, t: 4.3 }; continue; }
     if (h.grabInput && !h.prevGrab) { if (alive) Game.onTriggerDown(h); }
     else if (!h.grabInput && h.prevGrab) { if (h.held) Game.onTriggerUp(h); h.prevGrab = false; h.grabInput = false; }
     h.prevGrab = h.grabInput;
@@ -3163,9 +3221,10 @@ function stepXR(frame, pose, dt) {
     const dx = head[0] - rig.pos[0], dzz = head[2] - rig.pos[2];
     const c = Math.cos(delta), s = Math.sin(delta);
     const nx = c * dx + s * dzz, nz = -s * dx + c * dzz;
+    const oldYaw = rig.yaw, ox = rig.pos[0], oz = rig.pos[2];
     rig.yaw += delta; rig.pos[0] = head[0] - nx; rig.pos[2] = head[2] - nz;
-    // rotate a held camera-independent context on the spot; push out of walls if needed
-    if (collideHits(rig.pos[0], rig.pos[2], 0.25)) { rig.pos[0] = head[0]; rig.pos[2] = head[2]; }
+    // rotating the play-space origin can push it into a collider: cancel the snap rather than teleport
+    if (collideHits(rig.pos[0], rig.pos[2], 0.25)) { rig.yaw = oldYaw; rig.pos[0] = ox; rig.pos[2] = oz; }
     xr.turnCd = 0.32;
   }
   const ctx = { rigPos: rig.pos, rigYaw: rig.yaw, headPos: head, headFwd, headRight, headUp, time: performance.now() / 1000 };
@@ -3174,15 +3233,18 @@ function stepXR(frame, pose, dt) {
 }
 function drawXR(pose) {
   const R = App.renderer, gl = R.gl, xr = App.xr, rig = App.rig, layer = xr.layer;
-  gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
-  clearTarget(gl, null, gl.drawingBufferWidth, gl.drawingBufferHeight);
+  const fb = layer.framebuffer;
+  // clear the XR layer's framebuffer and keep it bound for every eye
+  clearTarget(gl, fb, gl.drawingBufferWidth, gl.drawingBufferHeight);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
   const rigM = rigMatrix(), rigInv = M4.invert(rigM);
   for (const view of pose.views) {
     const vp = layer.getViewport(view);
     gl.viewport(vp.x, vp.y, vp.width, vp.height);
     gl.enable(gl.DEPTH_TEST);
+    // camera world pose = rigM * headPose, so world->view = headPose^-1 * rigM^-1
     const viewM = M4.invert(view.transform.matrix);
-    const cam = M4.mul(rigInv, viewM);
+    const cam = M4.mul(viewM, rigInv);
     const viewProj = M4.mul(view.projectionMatrix, cam);
     const eye = M4.pos(M4.mul(rigM, view.transform.matrix));
     const camRight = [cam[0], cam[4], cam[8]], camUp = [cam[1], cam[5], cam[9]];
@@ -3294,7 +3356,8 @@ function renderEye(viewProj, eye, camRight, camUp, camFwd) {
   }
   // particles
   R.use(R.part); R.set('uViewProj', viewProj); R.set('uCamRight', camRight); R.set('uCamUp', camUp);
-  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); Game.snow.render(R.part);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  if ((Game.snowAmt === undefined ? 1 : Game.snowAmt) > 0.02) Game.snow.render(R.part);
   gl.blendFunc(gl.ONE, gl.ONE); Game.glow.render(R.part, gl);
   // death caption: always on top of the world, beneath the fade
   const D = Game.death;

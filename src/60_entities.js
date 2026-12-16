@@ -158,7 +158,7 @@ function initGame(renderer, sfx) {
     s.h = s.w * cv.height / cv.width;
   }
   // tellers
-  for (const t of World.tellers) { t.lines = STORIES[t.name] || ['...']; t.idx = (Math.random() * t.lines.length) | 0; t.timer = 0; t.tex = null; t.alpha = 0; t.model = M4.create(); t.w = 1.15; t.h = 0.4; }
+  for (const t of World.tellers) { t.lines = STORIES[t.name] || ['...']; t.idx = (Math.random() * t.lines.length) | 0; t.timer = 0; t.tex = null; t.alpha = 0; t.model = M4.create(); t.w = 1.3; t.h = 0.44; }
   // death texts
   Game.deathTex = { yeti: renderer.makeTexture(makeDeathCanvas('yeti')), zombie: renderer.makeTexture(makeDeathCanvas('zombie')) };
 
@@ -309,11 +309,11 @@ Game.update = function (dt, ctx) {
   updateZombie(dt, ctx);
   updateFireworks(dt, ctx);
   Game.glow.update(dt);
-  // weather
+  // weather: snow blows outside, shelter fades it out indoors
   const gust = sfx && sfx.ready ? sfx.gust : (0.5 + 0.5 * Math.sin(Game.time * 0.6));
   const outdoor = zone === 'outdoor';
-  const windStr = outdoor ? 1 : (zone === 'lodge' || zone === 'rave') ? 0.25 : 0.6;
-  Game.snow.update(dt, ctx.headPos[0], ctx.headPos[2], -1.6 * (0.5 + gust) * windStr * 1.4, 0.9 * (0.4 + gust) * windStr * 1.2, Game.time, 0.35 + 0.65 * (outdoor ? 1 : 0.15));
+  Game.snowAmt = damp(Game.snowAmt === undefined ? 1 : Game.snowAmt, outdoor ? 1 : 0, 5, dt);
+  Game.snow.update(dt, ctx.headPos[0], ctx.headPos[2], -1.6 * (0.5 + gust) * 1.4, 0.9 * (0.4 + gust) * 1.2, Game.time, Game.snowAmt);
   updateEnvOut(dt, zone, gust);
   updateAudio(dt, ctx, zone, gust);
   updateStories(dt, ctx);
@@ -390,8 +390,8 @@ function updateObjects(dt, ctx) {
   const ko = Game.kettleObj, kModel = ko.model;
   if (K.onStove && !ko.held && Game.fire.fuel > 0 && K.water > 0) {
     K.boil = Math.min(1, K.boil + dt / 11 * (0.62 + 0.5 * Game.fire.strength));
-  } else if (K.onStove && !ko.held && K.water > 0) {
-    K.boil = Math.min(1, K.boil + dt / 45 * 0.25); // warm stove keeps it creeping
+  } else if (K.onStove && !ko.held && K.water > 0 && Game.fire.fuel > 0) {
+    K.boil = Math.min(1, K.boil + dt / 45 * 0.25); // embers keep it creeping
   } else {
     K.boil = Math.max(0, K.boil - dt / 38);
   }
@@ -403,19 +403,19 @@ function updateObjects(dt, ctx) {
       Game.glow.spawn(spout[0] + rand(-0.015, 0.015), spout[1], spout[2] + rand(-0.015, 0.015), rand(-0.08, 0.08) + 0.12, rand(0.4, 0.85), rand(-0.08, 0.08), rand(0.9, 1.5), 0.035, 0.17, [0.82, 0.88, 0.98], 0.32, -0.2, 0.9);
     });
   }
-  // pour check
-  let pouring = false, cupFilling = false;
+  // pour check: only tip the kettle when the cup is actually sitting under the filter with room for more coffee
+  let pouring = false;
   const slot = L.filterSlot;
-  if (ko.held && K.water > 0 && K.boil > 0.45) {
+  const cupReady = C.underFilter && !Game.cupObj.held && C.fill < 0.995;
+  if (ko.held && K.water > 0 && K.boil > 0.45 && cupReady) {
     const dx = spout[0] - slot[0], dz = spout[2] - slot[2];
     if (dx * dx + dz * dz < 0.24 * 0.24 && spout[1] > slot[1] + 0.16 && spout[1] < slot[1] + 0.85) {
       pouring = true;
-      K.water = Math.max(0, K.water - dt / 3.4);
-      const co = Game.cupObj;
-      if (C.underFilter && !co.held) { C.fill = Math.min(1, C.fill + dt / 3.4); cupFilling = true; }
+      const flow = Math.min(dt / 3.4, K.water, 1 - C.fill);
+      K.water = Math.max(0, K.water - flow);
+      C.fill = Math.min(1, C.fill + flow);
       emitRate('pour', 46, dt, () => {
-        const cc = cupFilling ? [0.5, 0.34, 0.2] : [0.72, 0.82, 0.95];
-        Game.glow.spawn(spout[0] + rand(-0.012, 0.012), spout[1] - 0.01, spout[2] + rand(-0.012, 0.012), rand(-0.04, 0.04), -1.35, rand(-0.04, 0.04), 0.2, 0.02, 0.012, cc, 0.75, 3.2, 0.1);
+        Game.glow.spawn(spout[0] + rand(-0.012, 0.012), spout[1] - 0.01, spout[2] + rand(-0.012, 0.012), rand(-0.04, 0.04), -1.35, rand(-0.04, 0.04), 0.2, 0.02, 0.012, [0.5, 0.34, 0.2], 0.75, 3.2, 0.1);
       });
       emitRate('psteam', 10, dt, () => {
         Game.glow.spawn(slot[0] + rand(-0.05, 0.05), slot[1] + 0.09, slot[2] + rand(-0.05, 0.05), rand(-0.1, 0.1), rand(0.3, 0.6), rand(-0.1, 0.1), rand(0.8, 1.4), 0.03, 0.15, [0.82, 0.86, 0.95], 0.22, -0.1, 0.8);
@@ -461,10 +461,24 @@ Game.getSpot = function () {
   const fo = Game.flashObj;
   if (!fo.held) return _spotState;
   const h = fo.held;
-  _spotState.pos = V.add(h.rayO, V.scale(h.rayD, 0.1));
+  // beam leaves the visible lens, pointing along the hand's aim ray
+  _spotState.pos = M4.point(fo.model, FL_LENS);
   _spotState.dir = h.rayD;
   _spotState.right = h.right;
   return _spotState;
+};
+// put down everything currently held (used when entering / leaving VR; returnHome restores initial spots)
+Game.releaseHands = function (returnHome) {
+  for (const o of Game.objs) {
+    if (!o.held) continue;
+    const hand = o.held; o.held = null;
+    if (hand) hand.held = null;
+    if (o.kind === 'kettle') Game.kettle.onStove = false;
+    if (o.kind === 'cup') Game.cup.underFilter = false;
+    if (returnHome) { o.pos = o.home.slice(); o.yaw = o.homeYaw; o.respawnT = 0; o.active = true; o.enabled = true; restModel(o); }
+    else { dropToFloor(o, hand || { pos: o.pos, yaw: 0 }); o.model = M4.mul(M4.translation(o.pos[0], o.pos[1], o.pos[2]), M4.rotY(o.yaw)); objC(o); }
+  }
+  for (const h of Game.hands) { h.held = null; h.grabInput = false; }
 };
 
 // ---------- input actions ----------
@@ -509,7 +523,10 @@ Game.onTriggerUp = function (hand) {
   if (o.kind === 'kettle') {
     const B = L.burner, dx = hp[0] - B[0], dz = hp[2] - B[2];
     if (dx * dx + dz * dz < 0.55 * 0.55 && hp[1] > 0.72 && hp[1] < 1.5) {
-      o.pos = [B[0], 0.993, B[2]]; o.yaw = 0; o.model = M4.mul(M4.translation(B[0], 0.993, B[2]), M4.rotY(0)); Game.kettle.onStove = true; Game.sfx.clunk(); return;
+      o.pos = [B[0], 0.993, B[2]]; o.yaw = 0; o.model = M4.mul(M4.translation(B[0], 0.993, B[2]), M4.rotY(0)); Game.kettle.onStove = true;
+      // an emptied kettle set back on the stove has been refilled from the water jug
+      if (Game.kettle.water < 0.06) { Game.kettle.water = 1; Game.kettle.boil = 0; }
+      Game.sfx.clunk(); return;
     }
     dropToFloor(o, hand); Game.kettle.onStove = false; Game.sfx.drop(); return;
   }
@@ -568,21 +585,30 @@ function updateYeti(dt, ctx) {
 }
 
 // ---------- zombie ----------
+function zombieLOS(ax, az, bx, bz) {
+  // are there solid box colliders (walls, counters, hull) between these two ground points?
+  for (let i = 1; i < 7; i++) {
+    const t = i / 7, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+    for (const c of World.colliders) if (c.t === 'b' && x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1) return false;
+  }
+  return true;
+}
 function updateZombie(dt, ctx) {
   const Z = Game.zombie, p = ctx.rigPos;
   if (!Z.pos) { Z.pos = [L.zombieSpawn[0], 0, L.zombieSpawn[2]]; Z.wp = 0; }
+  if (Z.lastX === undefined) { Z.lastX = Z.pos[0]; Z.lastZ = Z.pos[2]; Z.stuckT = 0; Z.side = 1; }
   Z.t += dt;
   const zone = Game.zone;
   const outside = zone === 'outdoor' || zone === 'cave';
   const dpx = p[0] - Z.pos[0], dpz = p[2] - Z.pos[2], dp = Math.hypot(dpx, dpz);
-  let tx, tz, speed = 0.95;
+  let tx, tz, speed = 0.95, chasing = false;
   if (outside && dp < 15 && Game.death.state === 'alive') {
-    tx = p[0]; tz = p[2]; speed = 1.5;
-    if (dp < 6) speed = 1.85; // closes in, but sprinting (5.2 m/s) still beats him
+    tx = p[0]; tz = p[2]; speed = 1.5; chasing = true;
+    if (dp < 6) speed = 1.85; // closes in, but sprinting (5.0 m/s) still beats him
   } else {
-    const wp = ZOMBIE_WP[Z.wp];
+    const wp = ZOMBIE_WP[(Z.wp || 0) % ZOMBIE_WP.length];
     const dwx = wp[0] - Z.pos[0], dwz = wp[1] - Z.pos[2];
-    if (dwx * dwx + dwz * dwz < 0.8 * 0.8) Z.wp = (Z.wp + 1) % ZOMBIE_WP.length;
+    if (dwx * dwx + dwz * dwz < 0.8 * 0.8) Z.wp = ((Z.wp || 0) + 1) % ZOMBIE_WP.length;
     tx = wp[0]; tz = wp[1];
   }
   const dx = tx - Z.pos[0], dz = tz - Z.pos[2], dl = Math.hypot(dx, dz) || 1;
@@ -590,13 +616,22 @@ function updateZombie(dt, ctx) {
     slideMove(Z.pos, (dx / dl) * speed * dt, (dz / dl) * speed * dt, 0.36, false);
     Z.yaw = Z.yaw + angleDiff(Z.yaw, yawTo(dx / dl, dz / dl)) * Math.min(1, dt * 5);
   }
+  // unstick: if he barely moved while trying to walk, sidestep (chase) or skip this waypoint (patrol)
+  const moved = Math.hypot(Z.pos[0] - Z.lastX, Z.pos[2] - Z.lastZ);
+  if (moved < speed * dt * 0.3) Z.stuckT += dt; else Z.stuckT = Math.max(0, Z.stuckT - dt * 1.5);
+  Z.lastX = Z.pos[0]; Z.lastZ = Z.pos[2];
+  if (Z.stuckT > 0.6) {
+    if (chasing) slideMove(Z.pos, (-dz / dl) * Z.side * speed * dt * 2.5, (dx / dl) * Z.side * speed * dt * 2.5, 0.36, false);
+    else Z.wp = ((Z.wp || 0) + 1) % ZOMBIE_WP.length;
+    Z.side = -Z.side; Z.stuckT = 0.15; Z.lastX = Z.pos[0]; Z.lastZ = Z.pos[2];
+  }
   Z.bob = Math.abs(Math.sin(Z.t * 3.4)) * 0.07;
   Z.sway = Math.sin(Z.t * 1.7) * 0.13;
   Z.lean = 0.2 + Math.sin(Z.t * 2.3) * 0.05;
-  // catch
+  // catch: needs to be close AND have a clear line (no grabbing through shed walls)
   if (Game.death.state === 'alive' && outside) {
     const dd = Math.hypot(p[0] - Z.pos[0], p[2] - Z.pos[2]);
-    if (dd < 1.0 && p[1] < 0.9) kill('zombie');
+    if (dd < 1.0 && p[1] < 0.9 && zombieLOS(Z.pos[0], Z.pos[2], p[0], p[2])) kill('zombie');
   }
 }
 function angleDiff(a, b) { let d = (b - a) % TAU; if (d > PI) d -= TAU; if (d < -PI) d += TAU; return d; }
@@ -712,28 +747,39 @@ function updateLights() {
 
 // ---------- stories ----------
 function updateStories(dt, ctx) {
-  const t = ctx.time;
+  // only the closest teller in range speaks, so bubbles never pile up on each other or on signs
+  let nearest = null, nd = 4.7;
+  const canTalk = Game.death.state === 'alive' && Game.zone !== 'cave';
+  if (canTalk) {
+    for (const tl of World.tellers) {
+      const d = V.dist(tl.head, ctx.headPos);
+      if (d < nd) { nd = d; nearest = tl; }
+    }
+  }
   for (const tl of World.tellers) {
     const d = V.dist(tl.head, ctx.headPos);
-    const show = d < 5.2 && !Game.catching && Game.death.state === 'alive' && Game.zone !== 'cave';
-    if (show) {
+    if (tl === nearest) {
       tl.timer -= dt;
       if (tl.timer <= 0) {
-        tl.idx = (tl.idx + 1) % tl.lines.length; tl.timer = 8.5;
-        const cv = makeSpeechCanvas(tl.name, tl.lines[tl.idx]);
+        tl.idx = (tl.idx + 1) % tl.lines.length;
+        const line = tl.lines[tl.idx];
+        tl.timer = 6.5 + line.length * 0.05; // long stories stay up long enough to read
+        const cv = makeSpeechCanvas(tl.name, line);
         if (tl.tex) Game.renderer.deleteTexture(tl.tex);
         tl.tex = Game.renderer.makeTexture(cv);
         tl.h = tl.w * cv.height / cv.width;
       }
       tl.alpha = damp(tl.alpha, 1, 6, dt);
-    } else { tl.alpha = damp(tl.alpha, 0, 8, dt); tl.timer = Math.min(tl.timer, 0.6); if (tl.alpha < 0.02) tl.timer = 0; }
+    } else {
+      tl.alpha = damp(tl.alpha, 0, 9, dt);
+      if (tl.alpha < 0.03) tl.timer = 0; // next visit starts a fresh story
+    }
     if (tl.alpha > 0.02 && tl.tex) {
       const dx = ctx.headPos[0] - tl.head[0], dz = ctx.headPos[2] - tl.head[2];
       const l = Math.hypot(dx, dz) || 1, rx = dz / l, rz = -dx / l;
-      const w = tl.w, h = tl.h, cx = tl.head[0], cy = tl.head[1] + 0.38 + h * 0.5, cz = tl.head[2];
-      const f = tl.alpha * clamp((5.4 - d) / 1.2, 0, 1);
+      const w = tl.w, h = tl.h, cx = tl.head[0], cy = tl.head[1] + 0.34 + h * 0.5, cz = tl.head[2];
+      tl.alphaDraw = tl.alpha * clamp((4.9 - d) / 0.9, 0, 1);
       tl.model = new Float32Array([rx * w, 0, rz * w, 0, 0, h, 0, 0, dx / l, 0, dz / l, 0, cx, cy, cz, 1]);
-      tl.alphaDraw = f;
     } else tl.alphaDraw = 0;
   }
 }
@@ -760,8 +806,9 @@ function updateAudio(dt, ctx, zone, gust) {
   const inside = zone === 'rave';
   const dc = Math.hypot(ctx.rigPos[0] - F.x, ctx.rigPos[2] - 26);
   let far = clamp(1 - (dc - 3.5) / 27, 0, 1); far = far * far * 0.72;
-  st.raveIn = inside ? 1 : (zone === 'lodge' || zone === 'igloo' || zone === 'cave') ? 0 : 0;
+  st.raveIn = inside ? 1 : 0;
   st.raveFar = inside ? 0 : far;
+  sfx.update(dt); // drive all continuous gains (music, wind, crackle timers, whistle, zombie groans)
 }
 
 // ---------- death & reset ----------
@@ -801,8 +848,8 @@ function resetWorld() {
   fw.active = false; fw.rockets = []; fw.bursts = []; fw.showT = 0;
   Y.state = 'sleep'; Y.wake = 0; Y.t = 0;
   Z.pos = [L.zombieSpawn[0], 0, L.zombieSpawn[2]]; Z.wp = 0; Z.yaw = 0; Z.t = rand(0, 10);
-  for (const h of Game.hands) h.held = null;
-  for (const tl of World.tellers) { tl.timer = 0; tl.alpha = 0; tl.timer = 0; }
+  Z.lastX = undefined; Z.lastZ = undefined; Z.stuckT = 0; Z.side = 1;
+  for (const h of Game.hands) { h.held = null; h.grabInput = false; h.prevGrab = false; h.raise = 0; }
+  for (const tl of World.tellers) { tl.timer = 0; tl.alpha = 0; tl.alphaDraw = 0; }
   Game.warmFlash = 0; Game.shake = 0; Game.acc = {};
-  Game.snow.warm = true;
 }

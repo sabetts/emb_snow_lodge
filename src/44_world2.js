@@ -333,8 +333,9 @@ function buildCave(g, glow) {
     g.push(); g.translate(x, y, z); g.rotX(PI); g.cone(0.08, len, 6, [0.62, 0.82, 0.97], { capBot: false }); g.pop();
   }
   g.ellipsoid(1.9, 7.74, 37.55, 3.1, 0.5, 1.0, 10, 5, PAL.snow);
-  g.ellipsoid(-0.55, 3.5, 37.2, 1.0, 0.6, 0.55, 8, 5, PAL.snow);
-  g.ellipsoid(4.35, 3.5, 37.2, 1.0, 0.6, 0.55, 8, 5, PAL.snow);
+  g.ellipsoid(1.9, 3.7, 37.12, 2.85, 0.42, 0.34, 12, 5, PAL.snowTop);
+  g.ellipsoid(-0.55, 3.55, 37.08, 1.15, 0.72, 0.5, 9, 5, PAL.snow);
+  g.ellipsoid(4.35, 3.55, 37.08, 1.15, 0.72, 0.5, 9, 5, PAL.snow);
   g.ellipsoid(-4.2, 0.4, 37.1, 3.4, 0.75, 1.5, 9, 5, PAL.snow);
   g.ellipsoid(8.2, 0.4, 37.1, 3.4, 0.75, 1.5, 9, 5, PAL.snow);
   g.ellipsoid(1.9, 0.25, 36.9, 4.6, 0.35, 0.8, 10, 5, PAL.snowDim);
@@ -399,8 +400,8 @@ function buildWorld(renderer) {
   buildFuselage(g, glow, dRings, dTiles, dDisco);
   buildCave(g, glow);
   // lanterns around the courtyard & plaza
-  for (const [lx, lz] of [[-5.6, 9.6], [5.6, 9.6], [6.2, 20.6], [-6.4, 22.6], [8.6, 31.8], [2.2, 33.2]]) addLantern(g, glow, lx, lz, 2.25);
-  colCircle(-5.6, 9.6, 0.2); colCircle(5.6, 9.6, 0.2); colCircle(6.2, 20.6, 0.2); colCircle(-6.4, 22.6, 0.2); colCircle(8.6, 31.8, 0.2); colCircle(2.2, 33.2, 0.2);
+  for (const [lx, lz] of [[-5.6, 9.6], [5.6, 9.6], [6.2, 20.6], [-6.4, 22.6], [8.6, 31.8], [3.6, 34.6]]) addLantern(g, glow, lx, lz, 2.25);
+  colCircle(-5.6, 9.6, 0.2); colCircle(5.6, 9.6, 0.2); colCircle(6.2, 20.6, 0.2); colCircle(-6.4, 22.6, 0.2); colCircle(8.6, 31.8, 0.2); colCircle(3.6, 34.6, 0.2);
   // NPCs (war-story tellers)
   const teller = (name, x, z, yaw, pose, o) => {
     const head = addCyclist(g, x, z, yaw, pose, o);
@@ -416,7 +417,7 @@ function buildWorld(renderer) {
   const dj = World.tellers[5]; dj.pos[1] = 0.98;
 
   // signs
-  World.signs.push({ id: 'lodge', pos: [0, 3.02, 5.48], yaw: 0, w: 3.9, h: 1.1 });
+  World.signs.push({ id: 'lodge', pos: [0, 3.06, 7.57], yaw: 0, w: 3.95, h: 1.11 });
   World.signs.push({ id: 'stories', pos: [-3.95, 2.05, 4.9], yaw: PI, w: 1.85, h: 0.5 });
   World.signs.push({ id: 'coffee', pos: [5.86, 2.55, -2.5], yaw: -PI / 2, w: 1.25, h: 0.46 });
 

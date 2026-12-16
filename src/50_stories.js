@@ -81,10 +81,11 @@ function wrapText(ctx, text, maxW) {
   return lines;
 }
 function spaced(ctx, text, x, y, spacing, align) {
-  let total = 0; for (const ch of text) total += ctx.measureText(ch).width + spacing;
-  total -= spacing;
-  let cx = align === 'center' ? x - total / 2 : x;
-  for (const ch of text) { ctx.fillText(ch, cx, y); cx += ctx.measureText(ch).width + spacing; }
+  const oldAlign = ctx.textAlign, oldSp = ctx.letterSpacing;
+  ctx.letterSpacing = spacing + 'px';
+  ctx.textAlign = align === 'center' ? 'center' : 'left';
+  ctx.fillText(text, align === 'center' ? x + spacing / 2 : x, y);
+  ctx.letterSpacing = oldSp; ctx.textAlign = oldAlign;
 }
 function plankBg(ctx, w, h, base, border) {
   ctx.fillStyle = base; rr(ctx, 4, 4, w - 8, h - 8, 16); ctx.fill();
