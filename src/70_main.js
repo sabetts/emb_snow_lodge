@@ -17,12 +17,17 @@ function boot() {
   initGame(renderer, sfx);
   App.rig = { pos: L.spawn.slice(), yaw: L.spawnYaw, pitch: 0, y: 0 };
   App.rig.pos[1] = 0;
-  App.hands = [{ id: 'left', active: false, held: null, hover: null, prevGrab: false, stickX: 0, stickY: 0, mat: M4.create(), pos: [0, 0, 0], rayO: [0, 0, 0], rayD: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0] },
-  { id: 'right', active: false, held: null, hover: null, prevGrab: false, stickX: 0, stickY: 0, mat: M4.create(), pos: [0, 0, 0], rayO: [0, 0, 0], rayD: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0] }];
+  const mkHand = (id) => ({
+    id, active: false, held: null, hover: null, prevGrab: false, stickX: 0, stickY: 0, mat: M4.create(), pos: [0, 0, 0], rayO: [0, 0, 0], rayD: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0],
+    heldMode: null, grabBtn: null, laserOn: false, laserIdle: 0, grabDist: 0, spin: 0, grabYaw: 0, joyX: 0, joyY: 0, flt: null,
+    btnTrig: false, btnSq: false, prevTrig: false, prevSq: false, holdDist: 0.48, raise: 0, _seen: false, grace: 0, _stale: false,
+  });
+  App.hands = [mkHand('left'), mkHand('right')];
   Game.hands = App.hands;
   Game.onRespawn = () => {
     App.rig.pos = L.spawn.slice(); App.rig.pos[1] = 0; App.rig.yaw = L.spawnYaw; App.rig.pitch = 0;
     App.keys = {}; App.mouseDown = false; App.xr.turnCd = 0.4;
+    for (const h of App.hands) { h.flt = null; h.laserOn = false; h.laserIdle = 0; h.joyX = 0; h.joyY = 0; h.btnTrig = false; h.btnSq = false; h.prevTrig = false; h.prevSq = false; }
   };
   App.view = { eye: [0, 1.66, 3.2], fwd: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0] };
 
@@ -56,6 +61,16 @@ function boot() {
     setTimeout(() => location.reload(), 800);
   });
   document.addEventListener('mouseup', () => { App.mouseDown = false; App.dragging = false; });
+  // desktop mouse wheel pushes the carried item farther (up) or pulls it closer (down)
+  window.addEventListener('wheel', (e) => {
+    if (!App.started || App.xr.active) return;
+    const hands = App.hands;
+    const h = hands[1].held ? hands[1] : (hands[0].held ? hands[0] : null);
+    if (!h) return;
+    e.preventDefault();
+    const px = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
+    h.holdDist = clamp((h.holdDist === undefined ? 0.48 : h.holdDist) - px * 0.0015, TETHER_MIN, TETHER_MAX);
+  }, { passive: false });
   window.addEventListener('keydown', (e) => {
     if (!App.started) return;
     App.keys[e.code] = true;
@@ -93,7 +108,7 @@ function beginPlay() {
   App.ui.startEl.classList.add('hide');
   try { startAudio(); } catch (e) { console.warn('audio init failed', e); }
   App.ui.dot.style.display = 'block';
-  App.ui.hint.textContent = 'WASD move · SHIFT sprint · MOUSE look · HOLD CLICK/E grab · Q left hand · SPACE raise to sip';
+  App.ui.hint.textContent = 'WASD move · SHIFT sprint · MOUSE look · HOLD CLICK/E grab · Q left hand · SPACE raise to sip · WHEEL push/pull';
   App.ui.hint.style.display = ''; App.ui.hint.classList.remove('fade');
   clearTimeout(App.hintTimer); App.hintTimer = setTimeout(() => App.ui.hint.classList.add('fade'), 11000);
 }
@@ -142,7 +157,7 @@ function stepDesktop(dt) {
     h.raise = damp(h.raise || 0, raise, 14, dt);
     const rp = h.raise, side = hi === 0 ? -1 : 1;
     // carried items ride near the crosshair so placing/aiming is intuitive on desktop
-    const ro = h.held ? side * 0.06 : side * 0.27, rf = h.held ? 0.48 : 0.5, ru = 0.2;
+    const ro = h.held ? side * 0.06 : side * 0.27, rf = h.held ? (h.holdDist === undefined ? 0.48 : h.holdDist) : 0.5, ru = 0.2;
     const hx = lerp(eye[0] + fwd[0] * rf + right[0] * ro - up[0] * ru, eye[0] + fwd[0] * 0.10 - up[0] * 0.16, rp);
     const hy = lerp(eye[1] + fwd[1] * rf + right[1] * ro - up[1] * ru, eye[1] + fwd[1] * 0.10 - up[1] * 0.16, rp);
     const hz = lerp(eye[2] + fwd[2] * rf + right[2] * ro - up[2] * ru, eye[2] + fwd[2] * 0.10 - up[2] * 0.16, rp);
@@ -212,7 +227,7 @@ async function enterVR() {
     xr.session = session; xr.layer = layer; xr.refSpace = refSpace; xr.yOff = yOff; xr.active = true; xr.last = 0; xr.turnCd = 0; xr.turnLatch = false; xr.pending = false;
     // put down anything held on desktop before handing control to the controllers
     Game.releaseHands(false);
-    for (const h of App.hands) { h.active = false; h.prevGrab = false; h.grabInput = false; h.stickX = 0; h.stickY = 0; h.raise = 0; h._seen = false; h.grace = 0; }
+    for (const h of App.hands) { h.active = false; h.held = null; h.heldMode = null; h.grabBtn = null; h.prevGrab = false; h.grabInput = false; h.btnTrig = false; h.btnSq = false; h.prevTrig = false; h.prevSq = false; h.laserOn = false; h.laserIdle = 0; h.grabDist = 0; h.spin = 0; h.grabYaw = 0; h.joyX = 0; h.joyY = 0; h.stickX = 0; h.stickY = 0; h.raise = 0; h._seen = false; h.grace = 0; h._stale = false; h.flt = null; h.holdDist = 0.48; h.hover = null; }
     App.mouseDown = false; App.dragging = false; App.keys = {};
     if (document.exitPointerLock && document.pointerLockElement) document.exitPointerLock();
     App.ui.startEl.classList.add('hide');
@@ -222,7 +237,7 @@ async function enterVR() {
     session.addEventListener('end', () => {
       xr.active = false; xr.session = null; xr.layer = null; xr.refSpace = null;
       Game.releaseHands(false);
-      for (const h of App.hands) { h.active = false; h.prevGrab = false; h.grabInput = false; h.stickX = 0; h.stickY = 0; h.hover = null; h._seen = false; h.grace = 0; }
+      for (const h of App.hands) { h.active = false; h.held = null; h.heldMode = null; h.grabBtn = null; h.prevGrab = false; h.grabInput = false; h.btnTrig = false; h.btnSq = false; h.prevTrig = false; h.prevSq = false; h.laserOn = false; h.laserIdle = 0; h.grabDist = 0; h.spin = 0; h.grabYaw = 0; h.joyX = 0; h.joyY = 0; h.stickX = 0; h.stickY = 0; h.raise = 0; h._seen = false; h.grace = 0; h._stale = false; h.flt = null; h.holdDist = 0.48; h.hover = null; }
       App.lastDesktopT = performance.now();
       App.ui.vrbtn.textContent = 'Enter VR'; App.ui.vrbtn.style.display = 'block';
       App.ui.dot.style.display = 'block'; App.ui.hint.style.display = '';
@@ -255,6 +270,33 @@ function onXRFrame(t, frame) {
   stepXR(frame, pose, dt);
   drawXR(pose);
 }
+function angleDelta(a, b) { let d = (a - b) % TAU; if (d > PI) d -= TAU; if (d < -PI) d += TAU; return d; }
+function yawPitchDir(yaw, pitch) { const cp = Math.cos(pitch); return [Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp]; }
+// Adaptive low-pass ("one euro"-style) for jittery controller aim rays: strong smoothing while nearly still, light while sweeping.
+function filterRay(h, rawO, rawD, dt) {
+  const yaw = Math.atan2(rawD[0], -rawD[2]), pitch = Math.asin(clamp(rawD[1], -1, 1));
+  let f = h.flt;
+  if (!f) f = h.flt = { yaw, pitch, o: [rawO[0], rawO[1], rawO[2]], rawYaw: yaw, rawPitch: pitch, init: false };
+  const dAng = Math.hypot(angleDelta(yaw, f.rawYaw), pitch - f.rawPitch);
+  if (!f.init || dAng > 0.6) {
+    // first sample, a tracking jump or an aim teleport: snap straight to the raw ray
+    f.yaw = yaw; f.pitch = pitch; f.o[0] = rawO[0]; f.o[1] = rawO[1]; f.o[2] = rawO[2]; f.init = true;
+  } else {
+    const speed = dAng / Math.max(dt, 0.001);
+    const fast = clamp((speed - 0.12) / 2.5, 0, 1);
+    const aAng = 1 - Math.exp(-dt / lerp(0.15, 0.012, fast));
+    f.yaw += angleDelta(yaw, f.yaw) * aAng; f.pitch = clamp(f.pitch + (pitch - f.pitch) * aAng, -1.5, 1.5);
+    const aO = 1 - Math.exp(-dt / lerp(0.07, 0.01, fast));
+    f.o[0] += (rawO[0] - f.o[0]) * aO; f.o[1] += (rawO[1] - f.o[1]) * aO; f.o[2] += (rawO[2] - f.o[2]) * aO;
+  }
+  f.rawYaw = yaw; f.rawPitch = pitch;
+  return { o: [f.o[0], f.o[1], f.o[2]], d: yawPitchDir(f.yaw, f.pitch) };
+}
+function expoStick(v) {
+  const a = Math.abs(v);
+  if (a <= JOY_DEAD) return 0;
+  return Math.sign(v) * Math.pow((a - JOY_DEAD) / (1 - JOY_DEAD), 1.5);
+}
 function stepXR(frame, pose, dt) {
   const xr = App.xr, rig = App.rig, hands = App.hands, alive = Game.death.state === 'alive';
   const rigM = rigMatrix();
@@ -272,43 +314,84 @@ function stepXR(frame, pose, dt) {
     const h = hands[slot];
     h.active = true; h.xr = true; h.yaw = rig.yaw; h._seen = true; h.grace = 0;
     const rayM = M4.mul(rigM, tp.transform.matrix);
-    h.rayO = M4.pos(rayM); h.rayD = V.norm(M4.dir(rayM, [0, 0, -1]));
+    const rawO = M4.pos(rayM), rawD = V.norm(M4.dir(rayM, [0, 0, -1]));
+    const flt = filterRay(h, rawO, rawD, dt);
+    h.rayO = flt.o; h.rayD = flt.d;
     if (gp) { h.mat = M4.mul(rigM, gp.transform.matrix); h.pos = M4.pos(h.mat); }
     else { h.mat = M4.mul(M4.translation(h.rayO[0] + h.rayD[0] * 0.08, h.rayO[1] + h.rayD[1] * 0.08, h.rayO[2] + h.rayD[2] * 0.08), M4.rotY(rig.yaw)); h.pos = M4.pos(h.mat); }
     h.right = V.norm(M4.dir(h.mat, [1, 0, 0])); h.up = V.norm(M4.dir(h.mat, [0, 1, 0]));
     const pad = src.gamepad;
-    let grab = false, sx = 0, sy = 0;
+    let trig = false, sq = false, sx = 0, sy = 0;
     if (pad) {
       const b = pad.buttons || [];
-      const trig = b[0] && (b[0].pressed || b[0].value > 0.55), sq = b[1] && (b[1].pressed || b[1].value > 0.55);
-      grab = !!(trig || sq);
+      trig = !!(b[0] && (b[0].pressed || b[0].value > 0.55));
+      sq = !!(b[1] && (b[1].pressed || b[1].value > 0.55));
       const ax = pad.axes || [];
       if (ax.length >= 4) { sx = ax[2] || 0; sy = ax[3] || 0; } else { sx = ax[0] || 0; sy = ax[1] || 0; }
+    } else {
+      // sources without a gamepad (hand tracking, simple pointers) use selectstart/selectend as the primary trigger
+      trig = !!src._embSelect;
     }
-    // sources without a gamepad (hand tracking, simple pointers) use session select events
-    if (!pad) grab = !!src._embSelect;
-    h.grabInput = grab && alive; h.stickX = sx; h.stickY = sy;
+    h.btnTrig = trig; h.btnSq = sq; h.stickX = sx; h.stickY = sy;
   }
   const anyLeft = hands[0].active;
   for (const h of hands) {
     if (!h._seen) {
-      // brief pose dropouts (occlusion / tracking glitch) hold the last good pose; only a real loss drops the item
+      // brief pose dropouts hold the last good pose/ray; only a real loss (0.22 s) drops what's held
       if (h.active) {
         h.grace = (h.grace || 0) + dt;
-        if (h.grace > 0.22) { if (h.held) Game.onTriggerUp(h); h.active = false; h.grace = 0; h._stale = false; }
+        if (h.grace > 0.22) { if (h.held) Game.releaseHeld(h); h.active = false; h.grace = 0; h._stale = false; }
         else h._stale = true;
       }
-      if (!h.active) { h.prevGrab = false; h.grabInput = false; h.stickX = 0; h.stickY = 0; h.hover = { obj: null, t: 4.3 }; continue; }
+      if (!h.active) { h.prevGrab = false; h.grabInput = false; h.btnTrig = false; h.btnSq = false; h.prevTrig = false; h.prevSq = false; h.laserOn = false; h.stickX = 0; h.stickY = 0; h.flt = null; h.hover = { obj: null, t: 4.3 }; continue; }
     } else { h.grace = 0; h._stale = false; }
     if (h._stale) {
-      h.grabInput = h.prevGrab; h.stickX = 0; h.stickY = 0;
+      // tracking glitch: keep the frozen filtered ray and hold state; ignore sticks/buttons this frame
+      h.stickX = 0; h.stickY = 0;
       h.hover = alive ? Game.pick(h) : { obj: null, t: 4.3 };
       continue;
     }
-    if (h.grabInput && !h.prevGrab) { if (alive) Game.onTriggerDown(h); }
-    else if (!h.grabInput && h.prevGrab) { if (h.held) Game.onTriggerUp(h); h.prevGrab = false; h.grabInput = false; }
-    h.prevGrab = h.grabInput;
     h.hover = alive ? Game.pick(h) : { obj: null, t: 4.3 };
+    if (!alive) {
+      h.laserOn = false; h.laserIdle = 0; h.stickX = 0; h.stickY = 0;
+      h.prevTrig = h.btnTrig; h.prevSq = h.btnSq;
+      continue;
+    }
+    const trigEdge = h.btnTrig && !h.prevTrig, trigUp = !h.btnTrig && h.prevTrig;
+    const sqEdge = h.btnSq && !h.prevSq, sqUp = !h.btnSq && h.prevSq;
+    if (h.held && h.heldMode === 'laser') {
+      // tethered on the beam: trigger release drops; stick push/pull = farther/closer, left/right = spin
+      h.laserOn = true; h.laserIdle = 0;
+      if (trigUp) Game.releaseHeld(h);
+      else {
+        h.joyX = damp(h.joyX || 0, expoStick(h.stickX), 14, dt);
+        h.joyY = damp(h.joyY || 0, expoStick(h.stickY), 14, dt);
+        h.grabDist = clamp(h.grabDist - h.joyY * TETHER_SPEED * dt, TETHER_MIN, TETHER_MAX);
+        h.spin = (h.spin || 0) - h.joyX * SPIN_SPEED * dt;
+      }
+      h.stickX = 0; h.stickY = 0; // this controller's stick drives the tether, not walking / snap-turn
+    } else if (h.held && h.heldMode === 'hand') {
+      // squeezed in the hand: release squeeze to drop; sticks stay free for walking / snap-turn
+      h.laserOn = false;
+      if (sqUp) Game.releaseHeld(h);
+    } else {
+      // empty hand: squeeze = hand grab; primary trigger = filtered laser pointer / laser grab
+      if (sqEdge) Game.tryGrabHand(h);
+      else if (trigEdge) {
+        h.laserOn = true; h.laserIdle = 0;
+        if (h.hover && h.hover.obj) Game.grabObject(h, h.hover.obj, 'laser', 'trigger', h.hover.t);
+      }
+      if (!h.held) {
+        if (!h.btnTrig) { h.laserOn = false; h.laserIdle = 0; }
+        else if (h.laserOn) {
+          // the beam only persists while it rests on a clickable/draggable target, else it fades out after a few seconds
+          if (h.hover && h.hover.obj) h.laserIdle = 0;
+          else if ((h.laserIdle += dt) >= LASER_IDLE) h.laserOn = false;
+        }
+      }
+    }
+    h.prevTrig = h.btnTrig; h.prevSq = h.btnSq;
+    h.prevGrab = h.btnTrig || h.btnSq; h.grabInput = h.prevGrab;
   }
   // movement: left stick walks, right stick snap-turns (single right-handed controller walks with its stick)
   let mx = 0, my = 0, tx = 0;
@@ -337,7 +420,19 @@ function stepXR(frame, pose, dt) {
     clampToWorld(rig.pos);
     // rotating the play-space origin can push it into a collider: cancel the snap rather than teleport
     if (collideHits(rig.pos[0], rig.pos[2], 0.25)) { rig.yaw = oldYaw; rig.pos[0] = ox; rig.pos[2] = oz; }
-    else xr.turnLatch = true;
+    else {
+      xr.turnLatch = true;
+      // keep filtered rays, tethers and hand transforms aligned with the turned world for this frame
+      const c2 = Math.cos(delta), s2 = Math.sin(delta);
+      const rotP = (p) => { const px = p[0] - head[0], pz = p[2] - head[2]; return [head[0] + c2 * px + s2 * pz, p[1], head[2] - s2 * px + c2 * pz]; };
+      const rotD = (d) => [c2 * d[0] + s2 * d[2], d[1], -s2 * d[0] + c2 * d[2]];
+      const Rrot = M4.mul(M4.mul(M4.translation(head[0], head[1], head[2]), M4.rotY(delta)), M4.translation(-head[0], -head[1], -head[2]));
+      for (const h of hands) {
+        if (!h.active) continue;
+        h.rayO = rotP(h.rayO); h.rayD = rotD(h.rayD); h.flt = null;
+        if (h.mat) { h.mat = M4.mul(Rrot, h.mat); h.pos = M4.pos(h.mat); h.right = V.norm(M4.dir(h.mat, [1, 0, 0])); h.up = V.norm(M4.dir(h.mat, [0, 1, 0])); }
+      }
+    }
     xr.turnCd = 0.2;
   }
   const ctx = { rigPos: rig.pos, rigYaw: rig.yaw, headPos: head, headFwd, headRight, headUp, time: performance.now() / 1000 };
@@ -430,24 +525,34 @@ function renderEye(viewProj, eye, camRight, camUp, camFwd) {
     zm = M4.mul(zm, M4.rotX(-(Z.lean || 0.16))); zm = M4.mul(zm, M4.rotZ(Z.sway || 0));
     R.drawMesh(Game.zombieMesh, zm);
   }
-  // lasers + reticles
+  // XR lasers + reticles only; desktop just uses the DOM crosshair dot
   const alive = Game.death.state === 'alive';
   if (alive) {
     for (const h of Game.hands) {
-      if (!h.active || h.held) continue;
+      if (!h.xr || !h.active) continue;
+      const laserHeld = !!(h.held && h.heldMode === 'laser');
+      if (h.held && !laserHeld) continue; // squeezed in the hand: no beam
+      if (!h.held && !h.laserOn) continue; // trigger not holding the laser on
       const col = h.id === 'left' ? [0.3, 0.75, 0.95] : [1.0, 0.62, 0.3];
-      const end = V.add(h.rayO, V.scale(h.rayD, h.hover ? h.hover.t : 4.3));
-      const start = h.xr ? h.rayO : V.add(h.pos, V.scale(h.rayD, 0.02));
-      const d = V.sub(end, start), len = V.len(d);
-      if (len > 0.02) {
-        const mid = V.scale(V.add(start, end), 0.5);
-        const lm = M4.mul(M4.mul(M4.translation(mid[0], mid[1], mid[2]), M4.alignY(d)), M4.scaling(0.006, len, 0.006));
-        const hot = h.hover && h.hover.obj;
-        R.drawMesh(Game.unitBox, lm, { unlit: true, tint: hot ? [1.0, 0.85, 0.42] : col.map(k => k * 0.75) });
+      let end, hot = false, fade = 1;
+      if (laserHeld) {
+        const c = h.held.c || V.add(h.rayO, V.scale(h.rayD, h.grabDist));
+        end = [c[0], c[1], c[2]];
+        hot = true;
+      } else {
+        hot = !!(h.hover && h.hover.obj);
+        const tHit = hot ? Math.min(LASER_RANGE, h.hover.t + (h.hover.obj.pickR || 0.2)) : LASER_RANGE;
+        end = V.add(h.rayO, V.scale(h.rayD, tHit));
+        if (!hot) fade = clamp(1 - (h.laserIdle - (LASER_IDLE - 0.35)) / 0.35, 0, 1); // dims out over the last ~0.3 s
       }
-      const hot = h.hover && h.hover.obj;
+      const d = V.sub(end, h.rayO), len = V.len(d);
+      if (len > 0.02 && fade > 0.01) {
+        const mid = V.scale(V.add(h.rayO, end), 0.5);
+        const lm = M4.mul(M4.mul(M4.translation(mid[0], mid[1], mid[2]), M4.alignY(d)), M4.scaling(0.006, len, 0.006));
+        R.drawMesh(Game.unitBox, lm, { unlit: true, tint: (hot ? [1.0, 0.85, 0.42] : col.map(k => k * 0.75)).map(v => v * fade) });
+      }
       const rs = hot ? 0.045 : 0.02;
-      R.drawMesh(Game.unitSphere, M4.mul(M4.translation(end[0], end[1], end[2]), M4.scaling(rs, rs, rs)), { unlit: true, tint: hot ? [1.0, 0.9, 0.55] : col });
+      R.drawMesh(Game.unitSphere, M4.mul(M4.translation(end[0], end[1], end[2]), M4.scaling(rs, rs, rs)), { unlit: true, tint: (hot ? [1.0, 0.9, 0.55] : col).map(v => v * fade) });
     }
   }
   // flashlight lens glow

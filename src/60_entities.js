@@ -1,5 +1,8 @@
 // Dynamic objects, gameplay systems, enemies, fireworks, particles, environment + audio state.
 const KETTLE_SPOUT = [0.286, 0.28, 0], CUP_RIM = [0, 0.125, 0], FL_LENS = [0, 0, -0.085];
+// laser tether + interaction tuning
+const TETHER_MIN = 0.35, TETHER_MAX = 4.5, TETHER_SPEED = 1.6, SPIN_SPEED = 2.2;
+const LASER_IDLE = 3.0, LASER_RANGE = 4.5, JOY_DEAD = 0.2, HAND_REACH = 0.42;
 const ENV = {
   outdoor: { ambSky: [0.15, 0.195, 0.34], ambGround: [0.08, 0.105, 0.19], sunDir: V.norm([-0.45, 0.8, 0.38]), sunCol: [0.3, 0.39, 0.64], fogColor: [0.042, 0.062, 0.125], fog: [22, 94, 0.88] },
   lodge: { ambSky: [0.16, 0.105, 0.07], ambGround: [0.075, 0.048, 0.032], sunDir: [0, 1, 0], sunCol: [0, 0, 0], fogColor: [0.045, 0.032, 0.025], fog: [7, 40, 0.7] },
@@ -355,10 +358,25 @@ function updateFire(dt, head) {
 }
 function objC(o) { o.c = [o.pos[0] + o.pickOff[0], o.pos[1] + o.pickOff[1], o.pos[2] + o.pickOff[2]]; }
 function setHeldModel(o, hand) {
-  const H = hand.mat;
-  let m = M4.mul(H, M4.translation(o.off[0], o.off[1], o.off[2]));
-  if (o.kind === 'kettle') { m = M4.mul(m, M4.translation(0, 0.04, 0)); m = M4.mul(m, M4.rotZ(-Game.kettle.tip)); }
-  else if (o.kind === 'cup') { m = M4.mul(m, M4.rotX(-Game.cup.tilt)); }
+  let m;
+  if (hand.xr && hand.heldMode === 'laser') {
+    // tethered on the (filtered) laser ray at hand.grabDist; centre sits on the beam point, upright, spun by the stick
+    const c = V.add(hand.rayO, V.scale(hand.rayD, hand.grabDist));
+    const yaw = (hand.grabYaw || 0) + (hand.spin || 0);
+    m = M4.mul(M4.translation(c[0], c[1], c[2]), M4.rotY(yaw));
+    const po = o.pickOff;
+    if (po[0] || po[1] || po[2]) m = M4.mul(m, M4.translation(-po[0], -po[1], -po[2]));
+    if (o.kind === 'kettle') m = M4.mul(m, M4.rotZ(-Game.kettle.tip));
+    else if (o.kind === 'cup') m = M4.mul(m, M4.rotX(-Game.cup.tilt));
+    o.heldYaw = yaw;
+  } else {
+    // carried in the hand (XR squeeze) or near the crosshair (desktop): follows the hand matrix
+    const H = hand.mat;
+    m = M4.mul(H, M4.translation(o.off[0], o.off[1], o.off[2]));
+    if (o.kind === 'kettle') { m = M4.mul(m, M4.translation(0, 0.04, 0)); m = M4.mul(m, M4.rotZ(-Game.kettle.tip)); }
+    else if (o.kind === 'cup') { m = M4.mul(m, M4.rotX(-Game.cup.tilt)); }
+    o.heldYaw = hand.yaw;
+  }
   o.model = m;
   o.pos = M4.pos(m);
   o.c = M4.point(m, o.pickOff);
@@ -374,7 +392,7 @@ function dropToFloor(o, hand) {
   if (collideHits(x, z, 0.12)) { x = hand.pos[0]; z = hand.pos[2]; }
   const fy = floorYAt(x, z);
   o.pos = [x, fy + (o.lift || 0) + 0.01, z];
-  o.yaw = rand(0, TAU) * 0.2 + (hand.yaw || 0);
+  o.yaw = rand(0, TAU) * 0.2 + (o.heldYaw !== undefined ? o.heldYaw : (hand.yaw || 0));
 }
 function updateObjects(dt, ctx) {
   const K = Game.kettle, C = Game.cup, F = Game.flash, Gm = Game.gem, head = ctx.headPos;
@@ -472,13 +490,17 @@ Game.releaseHands = function (returnHome) {
   for (const o of Game.objs) {
     if (!o.held) continue;
     const hand = o.held; o.held = null;
-    if (hand) hand.held = null;
+    if (hand) { hand.held = null; hand.heldMode = null; hand.grabBtn = null; hand.laserOn = false; hand.laserIdle = 0; hand.spin = 0; hand.joyX = 0; hand.joyY = 0; }
     if (o.kind === 'kettle') Game.kettle.onStove = false;
     if (o.kind === 'cup') Game.cup.underFilter = false;
     if (returnHome) { o.pos = o.home.slice(); o.yaw = o.homeYaw; o.respawnT = 0; o.active = true; o.enabled = true; restModel(o); }
     else { dropToFloor(o, hand || { pos: o.pos, yaw: 0 }); o.model = M4.mul(M4.translation(o.pos[0], o.pos[1], o.pos[2]), M4.rotY(o.yaw)); objC(o); }
   }
-  for (const h of Game.hands) { h.held = null; h.grabInput = false; }
+  for (const h of Game.hands) {
+    h.held = null; h.heldMode = null; h.grabBtn = null; h.laserOn = false; h.laserIdle = 0; h.grabDist = 0; h.spin = 0; h.grabYaw = 0;
+    h.joyX = 0; h.joyY = 0; h.grabInput = false; h.prevGrab = false; h.btnTrig = false; h.btnSq = false; h.prevTrig = false; h.prevSq = false;
+    h._stale = false; h.grace = 0; h.flt = null; h.holdDist = 0.48;
+  }
 };
 
 // ---------- input actions ----------
@@ -491,22 +513,50 @@ Game.pick = function (hand) {
   }
   return { obj: best, t: best ? bestT : 4.3 };
 };
-Game.onTriggerDown = function (hand) {
-  if (Game.death.state !== 'alive') return;
-  const hit = Game.pick(hand);
-  if (hit.obj && !hand.held) {
-    const o = hit.obj;
-    o.held = hand; hand.held = o;
-    o.onGrab = true;
-    if (o.kind === 'kettle') { Game.kettle.onStove = false; if (hand.grip !== undefined) hand.yaw = hand.yaw || 0; }
-    else if (o.kind === 'cup') Game.cup.underFilter = false;
-    else if (o.kind === 'gem') o.yaw = 0;
-    Game.sfx.grab();
+// start carrying an object either tethered on the laser ('laser') or in the hand ('hand')
+Game.grabObject = function (hand, o, mode, btn, hitT) {
+  if (!o || o.held || hand.held) return false;
+  o.held = hand; hand.held = o; hand.heldMode = mode; hand.grabBtn = btn || 'trigger';
+  hand.laserOn = false; hand.laserIdle = 0; hand.joyX = 0; hand.joyY = 0;
+  if (mode === 'laser') {
+    hand.grabDist = clamp((hitT || 0) + (o.pickR || 0.2), TETHER_MIN, TETHER_MAX);
+    hand.grabYaw = o.kind === 'flash' ? yawTo(hand.rayD[0], hand.rayD[2]) : (o.yaw || 0);
+    hand.spin = 0; hand.laserOn = true;
+  } else if (!hand.xr) {
+    hand.holdDist = 0.48;
   }
+  if (o.kind === 'kettle') Game.kettle.onStove = false;
+  else if (o.kind === 'cup') Game.cup.underFilter = false;
+  else if (o.kind === 'gem') o.yaw = 0;
+  Game.sfx.grab();
+  return true;
 };
-Game.onTriggerUp = function (hand) {
+// squeeze / hand grab: nearest grabbable within reach of the grip (quadratic falloff is fine at this range)
+Game.tryGrabHand = function (hand) {
+  if (Game.death.state !== 'alive' || hand.held) return false;
+  const a = hand.xr ? hand.pos : hand.rayO;
+  const gx = a[0], gy = a[1], gz = a[2];
+  let best = null, bd = 1e9;
+  for (const o of Game.objs) {
+    if (!o.enabled || o.held || !o.active) continue;
+    const c = o.c;
+    const d = Math.hypot(c[0] - gx, c[1] - gy, c[2] - gz);
+    if (d < HAND_REACH + (o.pickR || 0.2) && d < bd) { bd = d; best = o; }
+  }
+  return best ? Game.grabObject(hand, best, 'hand', 'squeeze') : false;
+};
+// desktop / legacy entry points: ray-pick along the aim, carry hand-style near the crosshair
+Game.onTriggerDown = function (hand) {
+  if (Game.death.state !== 'alive' || hand.held) return false;
+  const hit = Game.pick(hand);
+  return hit.obj ? Game.grabObject(hand, hit.obj, 'hand', 'trigger') : false;
+};
+Game.onTriggerUp = function (hand) { Game.releaseHeld(hand); };
+Game.releaseHeld = function (hand) {
   const o = hand.held; if (!o) return;
   hand.held = null; o.held = null;
+  hand.heldMode = null; hand.grabBtn = null;
+  hand.laserOn = false; hand.laserIdle = 0; hand.spin = 0; hand.joyX = 0; hand.joyY = 0;
   if (Game.death.state !== 'alive') { dropToFloor(o, hand); if (o.kind === 'kettle') Game.kettle.onStove = false; if (o.kind === 'cup') Game.cup.underFilter = false; return; }
   const hp = o.pos;
   if (o.kind === 'log') {
@@ -831,8 +881,12 @@ function kill(cause) {
   D.right = ctxv.headRight.slice(); D.up = ctxv.headUp.slice();
   Game.sfx.sting(cause);
   Game.shake = 0.6;
-  // drop whatever is held
-  for (const h of Game.hands) { if (h.held) { const o = h.held; h.held = null; o.held = null; dropToFloor(o, h); if (o.kind === 'kettle') Game.kettle.onStove = false; if (o.kind === 'cup') Game.cup.underFilter = false; } }
+  // drop whatever is held and cancel laser / tether state
+  for (const h of Game.hands) {
+    if (h.held) { const o = h.held; h.held = null; o.held = null; dropToFloor(o, h); if (o.kind === 'kettle') Game.kettle.onStove = false; if (o.kind === 'cup') Game.cup.underFilter = false; }
+    h.heldMode = null; h.grabBtn = null; h.laserOn = false; h.laserIdle = 0; h.spin = 0; h.joyX = 0; h.joyY = 0;
+    h.btnTrig = false; h.btnSq = false; h.prevTrig = false; h.prevSq = false;
+  }
 }
 Game.catching = false;
 function updateDeath(dt, ctx) {
@@ -859,7 +913,11 @@ function resetWorld() {
   Y.state = 'sleep'; Y.wake = 0; Y.t = 0;
   Z.pos = [L.zombieSpawn[0], 0, L.zombieSpawn[2]]; Z.wp = 0; Z.yaw = 0; Z.t = rand(0, 10);
   Z.lastX = undefined; Z.lastZ = undefined; Z.stuckT = 0; Z.side = 1;
-  for (const h of Game.hands) { h.held = null; h.grabInput = false; h.prevGrab = false; h.raise = 0; }
+  for (const h of Game.hands) {
+    h.held = null; h.heldMode = null; h.grabBtn = null; h.laserOn = false; h.laserIdle = 0; h.grabDist = 0; h.spin = 0; h.grabYaw = 0;
+    h.joyX = 0; h.joyY = 0; h.grabInput = false; h.prevGrab = false; h.prevTrig = false; h.prevSq = false; h.btnTrig = false; h.btnSq = false;
+    h.raise = 0; h.flt = null; h.holdDist = 0.48;
+  }
   for (const tl of World.tellers) { tl.timer = 0; tl.alpha = 0; tl.alphaDraw = 0; }
   Game.warmFlash = 0; Game.shake = 0; Game.acc = {};
 }
