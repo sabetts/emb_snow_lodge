@@ -1,0 +1,17 @@
+{
+  "name": "emb-debug",
+  "private": true,
+  "type": "module",
+  "description": "Playwright debug/verification harnesses for Embodied Moon Bananas (runs against ../dist/index.html)",
+  "scripts": {
+    "test": "node run.mjs",
+    "desktop": "node desktop.mjs",
+    "xr": "node xr.mjs",
+    "yeti": "node yeti.mjs",
+    "visual": "node visual.mjs",
+    "tour": "node tour.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.0"
+  }
+}

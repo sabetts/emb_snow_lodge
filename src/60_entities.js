@@ -372,40 +372,82 @@ function anchoredModel(o, hand) {
   else if (o.kind === 'cup') m = M4.mul(m, M4.rotX(-Game.cup.tilt));
   return m;
 }
+// camera basis (right/up) for a forward ray; desktop has no roll
+function _camBasis(fwd) {
+  let r = V.cross(fwd, [0, 1, 0]);
+  if (V.len(r) < 1e-4) r = [1, 0, 0];
+  r = V.norm(r);
+  return { right: r, up: V.cross(r, fwd) };
+}
+// desktop carry: the grabbed item is held rigidly in view space (no apparent spin while turning/looking),
+// anchored on the exact grab ray point, slides along the ray with grabDist, and matches the rest pose at grab
+function desktopCarryModel(o, hand) {
+  const fwd = hand.rayD, cb = _camBasis(fwd);
+  const Vcur = M4.basis(cb.right[0], cb.right[1], cb.right[2], cb.up[0], cb.up[1], cb.up[2], -fwd[0], -fwd[1], -fwd[2], 0, 0, 0);
+  const P = V.add(hand.rayO, V.scale(fwd, hand.grabDist));
+  const delta = M4.mul(Vcur, M4.invert(hand.viewBasis));
+  const rel = M4.mul(M4.translation(-hand.viewP0[0], -hand.viewP0[1], -hand.viewP0[2]), hand.viewModel);
+  let m = M4.mul(M4.translation(P[0], P[1], P[2]), M4.mul(delta, rel));
+  if (o.kind === 'kettle') m = M4.mul(m, M4.rotZ(-Game.kettle.tip));
+  else if (o.kind === 'cup') m = M4.mul(m, M4.rotX(-Game.cup.tilt));
+  return m;
+}
+function _quatFromM(m) {
+  const m00 = m[0], m10 = m[1], m20 = m[2], m01 = m[4], m11 = m[5], m21 = m[6], m02 = m[8], m12 = m[9], m22 = m[10];
+  const tr = m00 + m11 + m22;
+  if (tr > 0) { const s = Math.sqrt(tr + 1) * 2; return [(m21 - m12) / s, (m02 - m20) / s, (m10 - m01) / s, 0.25 * s]; }
+  if (m00 > m11 && m00 > m22) { const s = Math.sqrt(1 + m00 - m11 - m22) * 2; return [0.25 * s, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s]; }
+  if (m11 > m22) { const s = Math.sqrt(1 + m11 - m00 - m22) * 2; return [(m01 + m10) / s, 0.25 * s, (m12 + m21) / s, (m02 - m20) / s]; }
+  const s = Math.sqrt(1 + m22 - m00 - m11) * 2;
+  return [(m02 + m20) / s, (m12 + m21) / s, 0.25 * s, (m10 - m01) / s];
+}
+function _mFromQuat(q, px, py, pz) {
+  const x = q[0], y = q[1], z = q[2], w = q[3];
+  const xx = x * x, yy = y * y, zz = z * z, xy = x * y, xz = x * z, yz = y * z, wx = w * x, wy = w * y, wz = w * z;
+  return new Float32Array([1 - 2 * (yy + zz), 2 * (xy + wz), 2 * (xz - wy), 0, 2 * (xy - wz), 1 - 2 * (xx + zz), 2 * (yz + wx), 0, 2 * (xz + wy), 2 * (yz - wx), 1 - 2 * (xx + yy), 0, px, py, pz, 1]);
+}
+function lerpRigid(a, b, t) {
+  let qa = _quatFromM(a), qb = _quatFromM(b);
+  let d = qa[0] * qb[0] + qa[1] * qb[1] + qa[2] * qb[2] + qa[3] * qb[3];
+  if (d < 0) { qa = qa.map(v => -v); d = -d; }
+  let q;
+  if (d > 0.9995) {
+    q = [lerp(qa[0], qb[0], t), lerp(qa[1], qb[1], t), lerp(qa[2], qb[2], t), lerp(qa[3], qb[3], t)];
+    const l = Math.hypot(q[0], q[1], q[2], q[3]) || 1; q = q.map(v => v / l);
+  } else {
+    const th = Math.acos(clamp(d, -1, 1)), st = Math.sin(th);
+    const wa = Math.sin((1 - t) * th) / st, wb = Math.sin(t * th) / st;
+    q = [qa[0] * wa + qb[0] * wb, qa[1] * wa + qb[1] * wb, qa[2] * wa + qb[2] * wb, qa[3] * wa + qb[3] * wb];
+  }
+  return _mFromQuat(q, lerp(a[12], b[12], t), lerp(a[13], b[13], t), lerp(a[14], b[14], t));
+}
 function setHeldModel(o, hand) {
   let m;
   if (hand.tether) {
-    m = anchoredModel(o, hand);
-    if (!hand.xr && hand.raise > 0.001) {
-      // desktop SPACE raise: glide toward the old face pose and use the camera-hand pose at full raise (sip layout)
-      let f = M4.mul(hand.mat, M4.translation(o.off[0], o.off[1], o.off[2]));
-      if (o.kind === 'kettle') { f = M4.mul(f, M4.translation(0, 0.04, 0)); f = M4.mul(f, M4.rotZ(-Game.kettle.tip)); }
-      else if (o.kind === 'cup') f = M4.mul(f, M4.rotX(-Game.cup.tilt));
-      if (hand.raise >= 0.998) m = f;
-      else {
-        const ca = M4.point(m, o.pickOff), cf = M4.point(f, o.pickOff);
-        const c = V.lerp(ca, cf, hand.raise);
-        const yaw = (hand.grabYaw || 0) + (hand.spin || 0);
-        let mm = M4.mul(M4.translation(c[0], c[1], c[2]), M4.rotY(yaw));
-        const po = o.pickOff;
-        if (po[0] || po[1] || po[2]) mm = M4.mul(mm, M4.translation(-po[0], -po[1], -po[2]));
-        if (o.kind === 'kettle') mm = M4.mul(mm, M4.rotZ(-Game.kettle.tip));
-        else if (o.kind === 'cup') mm = M4.mul(mm, M4.rotX(-Game.cup.tilt));
-        m = mm;
+    if (hand.viewLock) {
+      m = desktopCarryModel(o, hand);
+      if (hand.raise > 0.001) {
+        // desktop SPACE raise: glide rigidly toward the face/hand pose and settle on it at full raise (sip layout)
+        let f = M4.mul(hand.mat, M4.translation(o.off[0], o.off[1], o.off[2]));
+        if (o.kind === 'kettle') { f = M4.mul(f, M4.translation(0, 0.04, 0)); f = M4.mul(f, M4.rotZ(-Game.kettle.tip)); }
+        else if (o.kind === 'cup') f = M4.mul(f, M4.rotX(-Game.cup.tilt));
+        m = hand.raise >= 0.998 ? f : lerpRigid(m, f, hand.raise);
       }
-      o.heldYaw = hand.yaw;
-    } else o.heldYaw = (hand.grabYaw || 0) + (hand.spin || 0);
+    } else m = anchoredModel(o, hand);
   } else {
     // carried in the hand (XR squeeze): follows the grip matrix
     const H = hand.mat;
     m = M4.mul(H, M4.translation(o.off[0], o.off[1], o.off[2]));
     if (o.kind === 'kettle') { m = M4.mul(m, M4.translation(0, 0.04, 0)); m = M4.mul(m, M4.rotZ(-Game.kettle.tip)); }
     else if (o.kind === 'cup') { m = M4.mul(m, M4.rotX(-Game.cup.tilt)); }
-    o.heldYaw = hand.yaw;
   }
   o.model = m;
   o.pos = M4.pos(m);
   o.c = M4.point(m, o.pickOff);
+  if (hand.tether) {
+    if (hand.viewLock) { const f = M4.dir(m, [0, 0, -1]); o.heldYaw = yawTo(f[0], f[2]); }
+    else o.heldYaw = (hand.grabYaw || 0) + (hand.spin || 0);
+  } else o.heldYaw = hand.yaw;
 }
 function restModel(o) {
   if (o.kind === 'log' && o.respawnT > 0) return;
@@ -415,10 +457,26 @@ function restModel(o) {
 function dropToFloor(o, hand) {
   let x = clamp(o.pos[0], -25.5, 25.5), z = clamp(o.pos[2], -12.5, 50);
   if (!(x > -0.5 && x < 4.5)) z = Math.min(z, 36.5);
-  if (collideHits(x, z, 0.12)) { x = hand.pos[0]; z = hand.pos[2]; }
-  const fy = floorYAt(x, z);
+  // stay where it was released: land on the surface below (counter, fuselage floor, snow), never teleport back to the player
+  let fy = floorYAt(x, z);
+  if (collideHits(x, z, 0.12) && fy <= 0.05) {
+    // solid ground-level obstacle (wall, tree, rock): nudge to the nearest free spot around the release point
+    let best = null;
+    for (let r = 0.2; r <= 1.5 && !best; r += 0.2) {
+      for (let k = 0; k < 16; k++) {
+        const a = (k / 16) * TAU;
+        const nx = clamp(x + Math.cos(a) * r, -25.5, 25.5), nz = clamp(z + Math.sin(a) * r, -12.5, 50);
+        if (!(nx > -0.5 && nx < 4.5) && nz > 36.5) continue;
+        if (collideHits(nx, nz, 0.12)) continue;
+        const nfy = floorYAt(nx, nz);
+        if (nfy <= 0.05) { best = [nx, nfy, nz]; break; }
+      }
+    }
+    if (best) { x = best[0]; fy = best[1]; z = best[2]; }
+  }
   o.pos = [x, fy + (o.lift || 0) + 0.01, z];
-  o.yaw = rand(0, TAU) * 0.2 + (o.heldYaw !== undefined ? o.heldYaw : (hand.yaw || 0));
+  const tumble = o.kind === 'log' ? rand(0, TAU) * 0.2 : 0;
+  o.yaw = tumble + (o.heldYaw !== undefined ? o.heldYaw : (hand.yaw || 0));
 }
 function updateObjects(dt, ctx) {
   const K = Game.kettle, C = Game.cup, F = Game.flash, Gm = Game.gem, head = ctx.headPos;
@@ -447,28 +505,32 @@ function updateObjects(dt, ctx) {
       Game.glow.spawn(spout[0] + rand(-0.015, 0.015), spout[1], spout[2] + rand(-0.015, 0.015), rand(-0.08, 0.08) + 0.12, rand(0.4, 0.85), rand(-0.08, 0.08), rand(0.9, 1.5), 0.035, 0.17, [0.82, 0.88, 0.98], 0.32, -0.2, 0.9);
     });
   }
-  // pour check: only tip the kettle when the cup is actually sitting under the filter with room for more coffee
-  let pouring = false;
+  // pour check: tipping is manual (primary trigger / left mouse while carrying the kettle); coffee only flows over the filter with the cup underneath
+  let pouring = false, tipping = false;
   const slot = L.filterSlot;
   const cupReady = C.underFilter && !Game.cupObj.held && C.fill < 0.995;
-  if (ko.held && K.water > 0 && K.boil > 0.45 && cupReady) {
+  const khand = ko.held;
+  const tipHeld = !!(khand && khand.tip);
+  if (ko.held && tipHeld && K.water > 0.001) {
+    tipping = true;
     const dx = spout[0] - slot[0], dz = spout[2] - slot[2];
-    if (dx * dx + dz * dz < 0.24 * 0.24 && spout[1] > slot[1] + 0.16 && spout[1] < slot[1] + 0.85) {
+    if (K.boil > 0.45 && cupReady && dx * dx + dz * dz < 0.24 * 0.24 && spout[1] > slot[1] + 0.16 && spout[1] < slot[1] + 0.85) {
       pouring = true;
       const flow = Math.min(dt / 3.4, K.water, 1 - C.fill);
       K.water = Math.max(0, K.water - flow);
       C.fill = Math.min(1, C.fill + flow);
-      emitRate('pour', 46, dt, () => {
-        Game.glow.spawn(spout[0] + rand(-0.012, 0.012), spout[1] - 0.01, spout[2] + rand(-0.012, 0.012), rand(-0.04, 0.04), -1.35, rand(-0.04, 0.04), 0.2, 0.02, 0.012, [0.5, 0.34, 0.2], 0.75, 3.2, 0.1);
-      });
       emitRate('psteam', 10, dt, () => {
         Game.glow.spawn(slot[0] + rand(-0.05, 0.05), slot[1] + 0.09, slot[2] + rand(-0.05, 0.05), rand(-0.1, 0.1), rand(0.3, 0.6), rand(-0.1, 0.1), rand(0.8, 1.4), 0.03, 0.15, [0.82, 0.86, 0.95], 0.22, -0.1, 0.8);
       });
       if (K.water <= 0.001) { K.water = 0; K.boil = 0; }
     }
+    // visible water stream from the spout whenever the kettle is tipped with water in it
+    emitRate('wstream', 52, dt, () => {
+      Game.glow.spawn(spout[0] + rand(-0.01, 0.01), spout[1] - 0.008, spout[2] + rand(-0.01, 0.01), rand(-0.05, 0.05), rand(-1.7, -1.0), rand(-0.05, 0.05), rand(0.2, 0.32), rand(0.015, 0.022), 0.01, [0.7, 0.84, 0.97], 0.85, 4.5, 0.06);
+    });
   }
   K.pour = pouring ? 1 : 0;
-  K.tip = damp(K.tip, pouring ? 1.05 : 0, 10, dt);
+  if (ko.held) K.tip = damp(K.tip, tipping ? 1.05 : 0, 10, dt); else K.tip = 0;
   // --- cup ---
   const co = Game.cupObj, cModel = co.model, rim = M4.point(cModel, CUP_RIM);
   C.sipCd = Math.max(0, C.sipCd - dt);
@@ -479,7 +541,7 @@ function updateObjects(dt, ctx) {
     if (C.sipT >= 0.75) { C.sipT = 0; C.sipCd = 0.9; C.fill = Math.max(0, C.fill - 0.2); Game.sfx.slurp(); Game.warmFlash = 0.85; if (C.fill < 0.015) C.fill = 0; }
   } else { C.sipT = Math.max(0, C.sipT - dt * 2); if (!nearHead) { /* reset partial sip slowly */ if (C.sipT <= 0) C.sipT = 0; } }
   const sipping = nearHead && C.sipT > 0.05;
-  C.tilt = damp(C.tilt, sipping ? 0.95 : 0, 8, dt);
+  C.tilt = co.held ? damp(C.tilt, sipping ? 0.95 : 0, 8, dt) : 0;
   // cup steam
   if (C.fill > 0.02) {
     emitRate('csteam', 4 + 5 * C.fill, dt, () => {
@@ -516,7 +578,7 @@ Game.releaseHands = function (returnHome) {
   for (const o of Game.objs) {
     if (!o.held) continue;
     const hand = o.held; o.held = null;
-    if (hand) { hand.held = null; hand.heldMode = null; hand.grabBtn = null; hand.laserOn = false; hand.laserIdle = 0; hand.spin = 0; hand.joyX = 0; hand.joyY = 0; }
+    if (hand) { hand.held = null; hand.heldMode = null; hand.grabBtn = null; hand.laserOn = false; hand.laserIdle = 0; hand.spin = 0; hand.joyX = 0; hand.joyY = 0; hand.viewLock = false; hand.viewBasis = null; hand.viewP0 = null; hand.viewModel = null; hand.tip = false; }
     if (o.kind === 'kettle') Game.kettle.onStove = false;
     if (o.kind === 'cup') Game.cup.underFilter = false;
     if (returnHome) { o.pos = o.home.slice(); o.yaw = o.homeYaw; o.respawnT = 0; o.active = true; o.enabled = true; restModel(o); }
@@ -525,7 +587,8 @@ Game.releaseHands = function (returnHome) {
   for (const h of Game.hands) {
     h.held = null; h.heldMode = null; h.grabBtn = null; h.laserOn = false; h.laserIdle = 0; h.grabDist = 0; h.spin = 0; h.grabYaw = 0;
     h.joyX = 0; h.joyY = 0; h.grabInput = false; h.prevGrab = false; h.btnTrig = false; h.btnSq = false; h.prevTrig = false; h.prevSq = false;
-    h._stale = false; h.grace = 0; h.flt = null; h.tether = false; h.grabOff = [0, 0, 0];
+    h.tip = false; h.prevTip = false; h._stale = false; h.grace = 0; h.flt = null; h.tether = false; h.grabOff = [0, 0, 0];
+    h.viewLock = false; h.viewBasis = null; h.viewP0 = null; h.viewModel = null;
   }
 };
 
@@ -555,20 +618,30 @@ Game.clickAction = function (hand, o) {
 // start carrying an object either tethered on the laser ('laser') or in the hand ('hand')
 Game.grabObject = function (hand, o, mode, btn, hitT) {
   if (!o || o.held || hand.held || o.draggable === false) return false;
-  o.held = hand; hand.held = o; hand.heldMode = mode; hand.grabBtn = btn || 'trigger';
+  o.held = hand; hand.held = o; hand.heldMode = mode; hand.grabBtn = btn || 'squeeze';
   hand.laserOn = false; hand.laserIdle = 0; hand.joyX = 0; hand.joyY = 0;
-  if (mode === 'laser' || !hand.xr) {
-    // anchor on the exact point the ray hit; the centre keeps its world offset from that point -> zero snap at grab
-    hand.tether = true;
+  if (!hand.xr) {
+    // desktop: view-locked carry anchored on the exact ray hit point (zero snap on grab, steady when turning)
+    hand.tether = true; hand.viewLock = true;
+    hand.grabDist = Math.min(hitT || 0, TETHER_MAX);
+    const cb = _camBasis(hand.rayD);
+    hand.viewBasis = M4.basis(cb.right[0], cb.right[1], cb.right[2], cb.up[0], cb.up[1], cb.up[2], -hand.rayD[0], -hand.rayD[1], -hand.rayD[2], 0, 0, 0);
+    hand.viewP0 = V.add(hand.rayO, V.scale(hand.rayD, hand.grabDist));
+    hand.viewModel = M4.mul(M4.translation(o.pos[0], o.pos[1], o.pos[2]), M4.rotY(o.yaw || 0));
+    hand.grabOff = [0, 0, 0]; hand.grabYaw = 0; hand.spin = 0;
+  } else if (mode === 'laser') {
+    // XR laser tether: anchor on the exact point the ray hit; the centre keeps its world offset from that point -> zero snap at grab
+    hand.tether = true; hand.viewLock = false;
     hand.grabDist = Math.min(hitT || 0, TETHER_MAX);
     const P = V.add(hand.rayO, V.scale(hand.rayD, hand.grabDist));
     hand.grabOff = V.sub(o.c, P);
     hand.grabYaw = o.kind === 'flash' ? yawTo(hand.rayD[0], hand.rayD[2]) : (o.yaw || 0);
     hand.spin = 0;
-    if (mode === 'laser') hand.laserOn = true;
+    hand.laserOn = true;
   } else {
-    hand.tether = false;
+    hand.tether = false; hand.viewLock = false; hand.viewBasis = null; hand.viewP0 = null; hand.viewModel = null;
   }
+  hand.tip = false; hand.prevTip = false;
   if (o.kind === 'kettle') Game.kettle.onStove = false;
   else if (o.kind === 'cup') Game.cup.underFilter = false;
   Game.sfx.grab();
@@ -602,6 +675,8 @@ Game.releaseHeld = function (hand) {
   const o = hand.held; if (!o) return;
   hand.held = null; o.held = null;
   hand.heldMode = null; hand.grabBtn = null; hand.tether = false;
+  hand.viewLock = false; hand.viewBasis = null; hand.viewP0 = null; hand.viewModel = null;
+  hand.tip = false; hand.prevTip = false;
   hand.laserOn = false; hand.laserIdle = 0; hand.spin = 0; hand.joyX = 0; hand.joyY = 0;
   if (Game.death.state !== 'alive') { dropToFloor(o, hand); if (o.kind === 'kettle') Game.kettle.onStove = false; if (o.kind === 'cup') Game.cup.underFilter = false; return; }
   const hp = o.pos;
@@ -930,7 +1005,7 @@ function kill(cause) {
   // drop whatever is held and cancel laser / tether state
   for (const h of Game.hands) {
     if (h.held) { const o = h.held; h.held = null; o.held = null; dropToFloor(o, h); if (o.kind === 'kettle') Game.kettle.onStove = false; if (o.kind === 'cup') Game.cup.underFilter = false; }
-    h.heldMode = null; h.grabBtn = null; h.tether = false; h.laserOn = false; h.laserIdle = 0; h.spin = 0; h.joyX = 0; h.joyY = 0;
+    h.heldMode = null; h.grabBtn = null; h.tether = false; h.viewLock = false; h.viewBasis = null; h.viewP0 = null; h.viewModel = null; h.tip = false; h.prevTip = false; h.laserOn = false; h.laserIdle = 0; h.spin = 0; h.joyX = 0; h.joyY = 0;
     h.btnTrig = false; h.btnSq = false; h.prevTrig = false; h.prevSq = false;
   }
 }
@@ -962,6 +1037,7 @@ function resetWorld() {
   for (const h of Game.hands) {
     h.held = null; h.heldMode = null; h.grabBtn = null; h.laserOn = false; h.laserIdle = 0; h.grabDist = 0; h.spin = 0; h.grabYaw = 0;
     h.tether = false; h.grabOff = [0, 0, 0]; h.joyX = 0; h.joyY = 0; h.grabInput = false; h.prevGrab = false; h.prevTrig = false; h.prevSq = false; h.btnTrig = false; h.btnSq = false;
+    h.viewLock = false; h.viewBasis = null; h.viewP0 = null; h.viewModel = null; h.tip = false; h.prevTip = false;
     h.raise = 0; h.flt = null;
   }
   for (const tl of World.tellers) { tl.timer = 0; tl.alpha = 0; tl.alphaDraw = 0; }

@@ -1,0 +1,141 @@
+import { openGame, check, log, finish } from './common.mjs';
+const { browser, page, errors, ev } = await openGame({ width: 420, height: 260 });
+await ev(() => {
+  const { App, Game, M4, V } = window.__emb;
+  ZOMBIE_WP.length = 0; ZOMBIE_WP.push([-24, -10]); Game.zombie.pos = [-24, 0, -10]; Game.zombie.wp = 0;
+  App.rig.pos[0] = 4.6; App.rig.pos[1] = 0; App.rig.pos[2] = -2.6; App.rig.yaw = 0; App.rig.pitch = 0;
+  const X = window.X = {};
+  X.dt = 1 / 72;
+  App.xr.active = true; App.xr.yOff = 0; App.xr.last = 0; App.xr.turnCd = 0; App.xr.turnLatch = false; App.xr.refSpace = null;
+  const mkPad = () => ({ buttons: [{ pressed: false, value: 0 }, { pressed: false, value: 0 }], axes: [0, 0, 0, 0] });
+  const pad = mkPad();
+  const src = { handedness: 'right', targetRaySpace: { tag: 't' }, gripSpace: { tag: 'g' }, gamepad: pad };
+  const padL = mkPad();
+  const srcL = { handedness: 'left', targetRaySpace: { tag: 'tl' }, gripSpace: { tag: 'gl' }, gamepad: padL };
+  X.src = src; X.srcL = srcL; X.pad = pad; X.padL = padL;
+  X.frame = { getPose(space) {
+    if (X.drop) return null;
+    if (space === src.targetRaySpace) return { transform: { matrix: X.tMat } };
+    if (space === src.gripSpace) return { transform: { matrix: X.gMat } };
+    if (space === srcL.targetRaySpace) return { transform: { matrix: X.tMatL } };
+    if (space === srcL.gripSpace) return { transform: { matrix: X.gMatL } };
+    return null;
+  } };
+  X.pose = { transform: { matrix: M4.translation(0, 1.6, 0) } };
+  X.rigInv = () => M4.invert(rigMatrix());
+  function worldPose(o, t) {
+    const fwd = V.norm(V.sub(t, o));
+    let right = V.cross(fwd, [0, 1, 0]);
+    if (V.len(right) < 0.05) right = [1, 0, 0]; else right = V.norm(right);
+    const up = V.cross(right, fwd);
+    return M4.basis(right[0], right[1], right[2], up[0], up[1], up[2], -fwd[0], -fwd[1], -fwd[2], o[0], o[1], o[2]);
+  }
+  X.aim = (o, t) => { const inv = X.rigInv(); const w = worldPose(o, t); X.tMat = M4.mul(inv, w); X.gMat = M4.mul(inv, w); };
+  X.worldPose = worldPose;
+  X.aimL = (o, t) => { const inv = X.rigInv(); const w = worldPose(o, t); X.tMatL = M4.mul(inv, w); X.gMatL = M4.mul(inv, w); };
+  X.grip = (p) => { X.gMat = M4.mul(X.rigInv(), M4.translation(p[0], p[1], p[2])); };
+  X.shot = (n = 1, dt) => { dt = dt || X.dt; for (let i = 0; i < n; i++) stepXR(X.frame, X.pose, dt); };
+  X.btn = (bit, on) => { X.pad.buttons[bit].pressed = on; X.pad.buttons[bit].value = on ? 1 : 0; };
+  X.stick = (x, y) => { X.pad.axes[2] = x; X.pad.axes[3] = y; };
+  X.use = (which) => { App.xr.session = { inputSources: which === 'both' ? [srcL, src] : [src] }; };
+  X.h = () => App.hands[1];
+  X.state = () => { const h = X.h(); return { held: h.held && h.held.kind, mode: h.heldMode, tether: h.tether, laserOn: h.laserOn, tip: h.tip, btn0: h.btnTrig, btn1: h.btnSq, Ktip: +Game.kettle.tip.toFixed(3), pour: Game.kettle.pour, dist: +(h.grabDist || 0).toFixed(3), spin: +(h.spin || 0).toFixed(3), rig: App.rig.pos.map(v => +v.toFixed(2)), hov: h.hover && h.hover.obj && h.hover.obj.kind }; };
+  X.use('right');
+  resetWorld();
+});
+// 1. primary trigger alone does not grab (kettle on stove)
+await ev(() => { X.aim([4.6, 1.3, -3.4], [4.78, 1.14, -4.5]); X.shot(16); });
+log('aimed at kettle', await ev(() => X.state()));
+await ev(() => { X.btn(0, true); X.shot(3); });
+const trigOnly = await ev(() => X.state());
+log('trigger only (no grab)', trigOnly);
+check('XR primary trigger does not grab', trigOnly.held === null && trigOnly.laserOn === true, trigOnly);
+await ev(() => { X.btn(0, false); X.shot(3); });
+log('trigger released', await ev(() => X.state()));
+// 2. squeeze (secondary) -> laser tether grab at distance, zero snap
+const preK = await ev(() => { const o = Game.kettleObj; return { pos: o.pos.slice(), model: Array.from(o.model) }; });
+await ev(() => { X.btn(1, true); X.shot(2); });
+const g1 = await ev(() => { const o = Game.kettleObj; return { st: X.state(), pos: o.pos.map(v => +v.toFixed(4)), model: Array.from(o.model), grabDist: +X.h().grabDist.toFixed(3), grabOff: X.h().grabOff.map(v => +v.toFixed(3)) }; });
+let dpos = Math.hypot(g1.pos[0] - preK.pos[0], g1.pos[1] - preK.pos[1], g1.pos[2] - preK.pos[2]);
+let dmat = 0; for (let i = 0; i < 16; i++) dmat = Math.max(dmat, Math.abs(g1.model[i] - preK.model[i]));
+log('squeeze laser-grab', { ...g1.st, dist: g1.grabDist, off: g1.grabOff, posDelta: +dpos.toExponential(2), modelDelta: +dmat.toExponential(2) });
+check('XR squeeze laser-grabs with zero snap', g1.st.held === 'kettle' && g1.st.mode === 'laser' && dpos < 1e-5 && dmat < 1e-5, { posDelta: dpos, modelDelta: dmat });
+// 2b. trigger while tether-carried = tip kettle (does not drop)
+await ev(() => { Game.kettle.boil = 1; X.btn(0, true); X.shot(40); });
+const tipHeld = await ev(() => X.state());
+log('tether + trigger held', tipHeld);
+check('XR trigger tips while squeeze-carried', tipHeld.held === 'kettle' && tipHeld.tip === true && tipHeld.Ktip > 0.5, { Ktip: tipHeld.Ktip });
+await ev(() => { X.btn(0, false); X.shot(40); });
+const tipUp = await ev(() => X.state());
+log('tether + trigger released', tipUp);
+check('XR trigger release uprights, keeps hold', tipUp.held === 'kettle' && tipUp.Ktip < 0.1, { Ktip: tipUp.Ktip });
+// 2c. stick push/pull + spin while tether-held by squeeze
+const d0 = await ev(() => +X.h().grabDist.toFixed(3));
+await ev(() => { X.stick(0.9, -1); X.shot(30); X.stick(0, 0); X.shot(4); });
+const st2 = await ev(() => X.state());
+log('tether stick adjust', { dist0: d0, dist1: st2.dist, spin: st2.spin, held: st2.held, rig: st2.rig });
+check('XR stick moves tether + spins item', st2.held === 'kettle' && st2.dist > d0 + 0.1 && Math.abs(st2.spin) > 0.1, { dist0: d0, dist1: st2.dist, spin: st2.spin });
+// 2d. squeeze release drops
+await ev(() => { X.btn(1, false); X.shot(3); });
+const sRel = await ev(() => ({ ...X.state(), oHeld: !!Game.kettleObj.held }));
+log('squeeze release', sRel);
+check('XR squeeze release drops', sRel.held === null && sRel.oHeld === false, { held: sRel.held });
+// 3. near squeeze hand-grab + trigger tip + stick walks
+await ev(() => { resetWorld(); X.aim([4.6, 1.3, -3.4], [4.6, 5.5, -3.6]); X.grip([4.6, 1.12, -4.42]); X.shot(4); });
+await ev(() => { X.btn(1, true); X.shot(3); });
+const nearGrab = await ev(() => ({ ...X.state(), btn: X.h().grabBtn }));
+log('squeeze hand-grab near', nearGrab);
+check('XR squeeze hand-grabs nearby', nearGrab.held === 'kettle' && nearGrab.mode === 'hand' && nearGrab.btn === 'squeeze', nearGrab);
+await ev(() => { Game.kettle.boil = 1; X.btn(0, true); X.shot(40); });
+const handTip = await ev(() => X.state());
+log('hand-grab + trigger tip', handTip);
+check('XR trigger tips hand-held kettle', handTip.held === 'kettle' && handTip.tip === true && handTip.Ktip > 0.5, { Ktip: handTip.Ktip });
+await ev(() => { X.btn(0, false); X.shot(40); });
+const rigA = await ev(() => App.rig.pos.slice());
+await ev(() => { X.stick(0, -1); X.shot(30); X.stick(0, 0); X.shot(3); });
+const walk = await ev(() => ({ rig: App.rig.pos.slice(), held: X.h().held && X.h().held.kind, mode: X.h().heldMode }));
+log('hand-grab walk (stick)', { rig0: rigA.map(v => +v.toFixed(2)), rig1: walk.rig.map(v => +v.toFixed(2)), moved: +Math.hypot(walk.rig[0] - rigA[0], walk.rig[2] - rigA[2]).toFixed(2), held: walk.held, mode: walk.mode });
+check('XR hand-held keeps stick for walking', walk.held === 'kettle' && Math.hypot(walk.rig[0] - rigA[0], walk.rig[2] - rigA[2]) > 0.2, { moved: +Math.hypot(walk.rig[0] - rigA[0], walk.rig[2] - rigA[2]).toFixed(2) });
+await ev(() => { X.btn(1, false); X.shot(3); });
+log('hand-grab release', await ev(() => X.state()));
+check('XR hand-grab squeeze release drops', (await ev(() => X.state())).held === null);
+// 4. click-only activation on primary trigger
+const clickOut = await ev(() => {
+  const { Game, App, M4, V } = window.__emb;
+  resetWorld(); X.btn(0, false); X.btn(1, false); X.stick(0, 0);
+  const tgt = [2.6, 1.5, -3.2], o = [4.6, 1.3, -3.4];
+  const inv = X.rigInv(), w = X.worldPose(o, tgt); X.tMat = M4.mul(inv, w); X.gMat = M4.mul(inv, w);
+  const fake = { kind: 'fxclick', enabled: true, active: true, held: null, pos: tgt.slice(), pickOff: [0, 0, 0], pickR: 0.35, c: tgt.slice(), draggable: false, clickable: true, mesh: Game.logMesh, model: M4.translation(tgt[0], tgt[1], tgt[2]), lift: 0, onClick() { window.__xrclicks = (window.__xrclicks || 0) + 1; } };
+  window.__xrclicks = 0; Game.objs.push(fake);
+  X.shot(8);
+  const hov = X.h().hover && X.h().hover.obj && X.h().hover.obj.kind;
+  X.btn(0, true); X.shot(3);
+  const held = X.h().held && X.h().held.kind, clicks = window.__xrclicks, laserOn = X.h().laserOn;
+  X.btn(1, true); X.shot(2);
+  const held2 = X.h().held && X.h().held.kind;
+  X.btn(1, false); X.btn(0, false); X.shot(3);
+  Game.objs.splice(Game.objs.indexOf(fake), 1);
+  return { hov, clicks, held, laserOn, held2 };
+});
+log('click-only trigger', clickOut);
+check('XR trigger activates click-only object', clickOut.hov === 'fxclick' && clickOut.clicks === 1 && clickOut.held === null && clickOut.held2 === null, clickOut);
+// 5. idle beam timeout on trigger off-target
+await ev(() => { resetWorld(); X.aim([4.6, 1.3, -3.4], [4.6, 5.5, -3.6]); X.shot(4); X.btn(0, true); X.shot(1); });
+log('empty trigger beam', await ev(() => ({ ...X.state(), idle: +X.h().laserIdle.toFixed(2) })));
+await ev(() => { X.shot(220); });
+const beam1 = await ev(() => ({ ...X.state(), idle: +X.h().laserIdle.toFixed(2) }));
+log('empty trigger beam 3.05s', beam1);
+check('XR idle pointer beam times out', beam1.laserOn === false && beam1.held === null, { idle: beam1.idle });
+await ev(() => { X.btn(0, false); X.shot(3); });
+// 6. pose dropout while tether-held by squeeze: 1 frame keeps, >0.22s drops
+await ev(() => { resetWorld(); X.aim([4.6, 1.3, -3.4], [4.78, 1.14, -4.5]); X.shot(16); X.btn(1, true); X.shot(3); X.drop = true; X.shot(1); });
+const drop1 = await ev(() => ({ held: X.state().held, active: X.h().active }));
+log('dropout 1 frame', drop1);
+check('XR 1-frame pose dropout holds item', drop1.held === 'kettle' && drop1.active === true, drop1);
+await ev(() => { X.shot(20); });
+const drop2 = await ev(() => ({ held: X.state().held, active: X.h().active, oHeld: !!Game.kettleObj.held }));
+log('dropout 0.29s', drop2);
+check('XR long pose dropout drops item', drop2.held === null && drop2.oHeld === false && drop2.active === false, drop2);
+await ev(() => { X.drop = false; X.btn(1, false); X.shot(3); });
+finish('xr', errors);
+await browser.close();

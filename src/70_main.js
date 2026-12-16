@@ -1,6 +1,6 @@
 // App bootstrap: player rig, desktop controls, WebXR session + controllers, rendering, UI.
 const App = {
-  started: false, keys: {}, mouseDown: false, mouseBtn: -1, dragging: false, lastT: 0, lastDesktopT: 0, cross: null,
+  started: false, keys: {}, mouseR: false, mouseL: false, dragging: false, sprint: false, lastFwdTap: 0, lastFwdKey: '', lastT: 0, lastDesktopT: 0, cross: null,
   hands: null, view: null, idle: false, hintTimer: 0,
   xr: { active: false, session: null, refSpace: null, layer: null, yOff: 0, last: 0, turnCd: 0 },
 };
@@ -21,13 +21,14 @@ function boot() {
     id, active: false, held: null, hover: null, prevGrab: false, stickX: 0, stickY: 0, mat: M4.create(), pos: [0, 0, 0], rayO: [0, 0, 0], rayD: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0],
     heldMode: null, grabBtn: null, tether: false, grabOff: [0, 0, 0], laserOn: false, laserIdle: 0, grabDist: 0, spin: 0, grabYaw: 0, joyX: 0, joyY: 0, flt: null,
     btnTrig: false, btnSq: false, prevTrig: false, prevSq: false, raise: 0, _seen: false, grace: 0, _stale: false,
+    viewLock: false, viewBasis: null, viewP0: null, viewModel: null, tip: false, prevTip: false,
   });
   App.hands = [mkHand('left'), mkHand('right')];
   Game.hands = App.hands;
   Game.onRespawn = () => {
     App.rig.pos = L.spawn.slice(); App.rig.pos[1] = 0; App.rig.yaw = L.spawnYaw; App.rig.pitch = 0;
-    App.keys = {}; App.mouseDown = false; App.mouseBtn = -1; App.xr.turnCd = 0.4;
-    for (const h of App.hands) { h.flt = null; h.laserOn = false; h.laserIdle = 0; h.joyX = 0; h.joyY = 0; h.btnTrig = false; h.btnSq = false; h.prevTrig = false; h.prevSq = false; h.tether = false; }
+    App.keys = {}; App.mouseR = false; App.mouseL = false; App.sprint = false; App.lastFwdTap = 0; App.lastFwdKey = ''; App.xr.turnCd = 0.4;
+    for (const h of App.hands) { h.flt = null; h.laserOn = false; h.laserIdle = 0; h.joyX = 0; h.joyY = 0; h.btnTrig = false; h.btnSq = false; h.prevTrig = false; h.prevSq = false; h.tether = false; h.viewLock = false; h.viewBasis = null; h.viewP0 = null; h.viewModel = null; h.tip = false; h.prevTip = false; }
   };
   App.view = { eye: [0, 1.66, 3.2], fwd: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0] };
 
@@ -53,9 +54,9 @@ function boot() {
   document.addEventListener('mousedown', (e) => {
     if (!App.started || App.xr.active || e.target !== canvas) return;
     if (App.locked) {
-      if (e.button !== 0 && e.button !== 2) return; // left or right grabs; ignore middle-click autoscroll
-      if (!App.mouseDown) { App.mouseDown = true; App.mouseBtn = e.button; }
-    } else { App.dragging = true; lockPointer(canvas); }
+      if (e.button === 2) { App.mouseR = true; e.preventDefault(); } // secondary = grab / carry
+      else if (e.button === 0) App.mouseL = true;                    // primary = trigger (tip the kettle, activate things)
+    } else if (e.button === 0 || e.button === 2) { App.dragging = true; lockPointer(canvas); }
   });
   document.addEventListener('contextmenu', (e) => { if (App.started) e.preventDefault(); });
   canvas.addEventListener('webglcontextlost', (e) => {
@@ -64,8 +65,8 @@ function boot() {
     setTimeout(() => location.reload(), 800);
   });
   document.addEventListener('mouseup', (e) => {
-    // releasing the button that started the grab drops the item; pressing/releasing the other button does not
-    if (App.mouseBtn === -1 || e.button === App.mouseBtn) { App.mouseDown = false; App.mouseBtn = -1; }
+    if (e.button === 2) App.mouseR = false;
+    else if (e.button === 0) App.mouseL = false;
     if (e.buttons === 0) App.dragging = false;
   });
   // desktop mouse wheel pushes the carried item farther (up) or pulls it closer (down)
@@ -80,11 +81,21 @@ function boot() {
   }, { passive: false });
   window.addEventListener('keydown', (e) => {
     if (!App.started) return;
+    const fwdKey = e.code === 'KeyW' || e.code === 'ArrowUp';
+    if (fwdKey && !e.repeat && !App.keys[e.code]) {
+      const now = performance.now();
+      // double-tap forward starts a run; keep running while forward stays held
+      if (App.lastFwdKey === e.code && now - App.lastFwdTap < 300) App.sprint = true;
+      App.lastFwdKey = e.code; App.lastFwdTap = now;
+    }
     App.keys[e.code] = true;
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) { e.preventDefault(); if (e.code === 'Space') App.keys.Space = true; }
   });
-  window.addEventListener('keyup', (e) => { App.keys[e.code] = false; });
-  window.addEventListener('blur', () => { App.keys = {}; App.mouseDown = false; App.mouseBtn = -1; App.dragging = false; });
+  window.addEventListener('keyup', (e) => {
+    App.keys[e.code] = false;
+    if ((e.code === 'KeyW' || e.code === 'ArrowUp') && !App.keys.KeyW && !App.keys.ArrowUp) App.sprint = false;
+  });
+  window.addEventListener('blur', () => { App.keys = {}; App.mouseR = false; App.mouseL = false; App.dragging = false; App.sprint = false; App.lastFwdTap = 0; App.lastFwdKey = ''; });
   window.addEventListener('resize', () => { if (!App.xr.active) resizeCanvas(); });
   resizeCanvas();
   setupXR(vrbtn);
@@ -115,7 +126,8 @@ function beginPlay() {
   App.ui.startEl.classList.add('hide');
   try { startAudio(); } catch (e) { console.warn('audio init failed', e); }
   App.ui.dot.style.display = 'block'; App.cross = null; App.ui.dot.className = '';
-  App.ui.hint.textContent = 'WASD move · SHIFT sprint · MOUSE look · HOLD CLICK/E grab · Q left hand · SPACE raise to sip · WHEEL push/pull';
+  App.sprint = false; App.mouseR = false; App.mouseL = false;
+  App.ui.hint.textContent = 'WASD move · double-tap W run · MOUSE look · HOLD RIGHT-CLICK/E grab · LEFT-CLICK trigger/tip · Q left hand · SPACE raise to sip · WHEEL push/pull';
   App.ui.hint.style.display = ''; App.ui.hint.classList.remove('fade');
   clearTimeout(App.hintTimer); App.hintTimer = setTimeout(() => App.ui.hint.classList.add('fade'), 11000);
 }
@@ -150,26 +162,33 @@ function stepDesktop(dt) {
   const fwd = [-sy * cp, sp, -cy * cp], right = [cy, 0, -sy], up = [sy * sp, cp, cy * sp];
   // move
   const alive = Game.death.state === 'alive';
+  if (!alive || !(K.KeyW || K.ArrowUp)) App.sprint = false;
   let mf = (K.KeyW || K.ArrowUp ? 1 : 0) - (K.KeyS || K.ArrowDown ? 1 : 0);
   let mr = (K.KeyD || K.ArrowRight ? 1 : 0) - (K.KeyA || K.ArrowLeft ? 1 : 0);
   if (!alive) { mf = 0; mr = 0; }
   if (mf || mr) {
     const fl = Math.hypot(fwd[0], fwd[2]) || 1, fx = fwd[0] / fl, fz = fwd[2] / fl, l = Math.hypot(mf, mr);
-    const speed = (K.ShiftLeft || K.ShiftRight ? 5.0 : 2.9) * dt / l;
+    const speed = ((K.ShiftLeft || K.ShiftRight || App.sprint) ? 5.0 : 2.9) * dt / l;
     slideMove(rig.pos, (fx * mf + right[0] * mr) * speed, (fz * mf + right[2] * mr) * speed, 0.28);
   }
   rig.pos[1] = damp(rig.pos[1], floorYAt(rig.pos[0], rig.pos[2]), 11, dt);
   const eye = [rig.pos[0], rig.pos[1] + 1.66, rig.pos[2]];
   App.view = { eye, fwd, right, up };
-  // desktop hands: right = click / E / F, left = Q; hold SPACE to raise what you're carrying to your face
+  // desktop hands: secondary/right-click (or E/F/Q) grabs and carries; primary/left-click triggers (tips the kettle); hold SPACE to raise to your face
   for (let hi = 0; hi < 2; hi++) {
     const h = hands[hi]; h.active = true; h.xr = false; h.yaw = rig.yaw;
     h.rayO = eye; h.rayD = fwd;
     h.hover = alive ? Game.pick(h) : { obj: null, t: 4.3 };
-    const grab = alive && (hi === 1 ? (App.mouseDown || K.KeyE || K.KeyF) : K.KeyQ);
+    const grab = alive && (hi === 1 ? (App.mouseR || K.KeyE || K.KeyF) : K.KeyQ);
     if (grab && !h.prevGrab) Game.onTriggerDown(h);
     else if (!grab && h.prevGrab) Game.onTriggerUp(h);
     h.prevGrab = grab;
+    h.tip = alive && App.mouseL;
+    if (h.tip && !h.prevTip && hi === 1 && alive && !h.held) {
+      const ho = h.hover && h.hover.obj, caps = Game.caps(ho);
+      if (caps && caps.click) Game.clickAction(h, ho);
+    }
+    h.prevTip = h.tip;
     // pose from the post-edge state so raised/face offsets and grab anchors apply on the very same frame
     const raise = K.Space ? 1 : 0;
     h.raise = damp(h.raise || 0, raise, 14, dt);
@@ -253,8 +272,8 @@ async function enterVR() {
     xr.session = session; xr.layer = layer; xr.refSpace = refSpace; xr.yOff = yOff; xr.active = true; xr.last = 0; xr.turnCd = 0; xr.turnLatch = false; xr.pending = false;
     // put down anything held on desktop before handing control to the controllers
     Game.releaseHands(false);
-    for (const h of App.hands) { h.active = false; h.held = null; h.heldMode = null; h.grabBtn = null; h.tether = false; h.grabOff = [0, 0, 0]; h.prevGrab = false; h.grabInput = false; h.btnTrig = false; h.btnSq = false; h.prevTrig = false; h.prevSq = false; h.laserOn = false; h.laserIdle = 0; h.grabDist = 0; h.spin = 0; h.grabYaw = 0; h.joyX = 0; h.joyY = 0; h.stickX = 0; h.stickY = 0; h.raise = 0; h._seen = false; h.grace = 0; h._stale = false; h.flt = null; h.hover = null; }
-    App.mouseDown = false; App.dragging = false; App.keys = {};
+    for (const h of App.hands) { h.active = false; h.held = null; h.heldMode = null; h.grabBtn = null; h.tether = false; h.grabOff = [0, 0, 0]; h.prevGrab = false; h.grabInput = false; h.btnTrig = false; h.btnSq = false; h.prevTrig = false; h.prevSq = false; h.laserOn = false; h.laserIdle = 0; h.grabDist = 0; h.spin = 0; h.grabYaw = 0; h.joyX = 0; h.joyY = 0; h.stickX = 0; h.stickY = 0; h.raise = 0; h._seen = false; h.grace = 0; h._stale = false; h.flt = null; h.hover = null; h.viewLock = false; h.viewBasis = null; h.viewP0 = null; h.viewModel = null; h.tip = false; h.prevTip = false; }
+    App.mouseR = false; App.mouseL = false; App.dragging = false; App.keys = {}; App.sprint = false; App.lastFwdTap = 0; App.lastFwdKey = '';
     if (document.exitPointerLock && document.pointerLockElement) document.exitPointerLock();
     App.ui.startEl.classList.add('hide');
     App.ui.dot.style.display = 'none'; App.ui.hint.style.display = 'none'; App.ui.vrbtn.style.display = 'none';
@@ -263,7 +282,7 @@ async function enterVR() {
     session.addEventListener('end', () => {
       xr.active = false; xr.session = null; xr.layer = null; xr.refSpace = null;
       Game.releaseHands(false);
-      for (const h of App.hands) { h.active = false; h.held = null; h.heldMode = null; h.grabBtn = null; h.tether = false; h.grabOff = [0, 0, 0]; h.prevGrab = false; h.grabInput = false; h.btnTrig = false; h.btnSq = false; h.prevTrig = false; h.prevSq = false; h.laserOn = false; h.laserIdle = 0; h.grabDist = 0; h.spin = 0; h.grabYaw = 0; h.joyX = 0; h.joyY = 0; h.stickX = 0; h.stickY = 0; h.raise = 0; h._seen = false; h.grace = 0; h._stale = false; h.flt = null; h.hover = null; }
+      for (const h of App.hands) { h.active = false; h.held = null; h.heldMode = null; h.grabBtn = null; h.tether = false; h.grabOff = [0, 0, 0]; h.prevGrab = false; h.grabInput = false; h.btnTrig = false; h.btnSq = false; h.prevTrig = false; h.prevSq = false; h.laserOn = false; h.laserIdle = 0; h.grabDist = 0; h.spin = 0; h.grabYaw = 0; h.joyX = 0; h.joyY = 0; h.stickX = 0; h.stickY = 0; h.raise = 0; h._seen = false; h.grace = 0; h._stale = false; h.flt = null; h.hover = null; h.viewLock = false; h.viewBasis = null; h.viewP0 = null; h.viewModel = null; h.tip = false; h.prevTip = false; }
       App.lastDesktopT = performance.now();
       App.ui.vrbtn.textContent = 'Enter VR'; App.ui.vrbtn.style.display = 'block';
       App.ui.dot.style.display = 'block'; App.ui.hint.style.display = '';
@@ -355,8 +374,8 @@ function stepXR(frame, pose, dt) {
       const ax = pad.axes || [];
       if (ax.length >= 4) { sx = ax[2] || 0; sy = ax[3] || 0; } else { sx = ax[0] || 0; sy = ax[1] || 0; }
     } else {
-      // sources without a gamepad (hand tracking, simple pointers) use selectstart/selectend as the primary trigger
-      trig = !!src._embSelect;
+      // sources without a gamepad (hand tracking, simple pointers) map select/pinch to both secondary grab and primary trigger
+      trig = !!src._embSelect; sq = !!src._embSelect;
     }
     h.btnTrig = trig; h.btnSq = sq; h.stickX = sx; h.stickY = sy;
   }
@@ -369,26 +388,27 @@ function stepXR(frame, pose, dt) {
         if (h.grace > 0.22) { if (h.held) Game.releaseHeld(h); h.active = false; h.grace = 0; h._stale = false; }
         else h._stale = true;
       }
-      if (!h.active) { h.prevGrab = false; h.grabInput = false; h.btnTrig = false; h.btnSq = false; h.prevTrig = false; h.prevSq = false; h.laserOn = false; h.stickX = 0; h.stickY = 0; h.flt = null; h.hover = { obj: null, t: 4.3 }; continue; }
+      if (!h.active) { h.prevGrab = false; h.grabInput = false; h.btnTrig = false; h.btnSq = false; h.prevTrig = false; h.prevSq = false; h.laserOn = false; h.stickX = 0; h.stickY = 0; h.flt = null; h.hover = { obj: null, t: 4.3 }; h.tip = false; h.prevTip = false; continue; }
     } else { h.grace = 0; h._stale = false; }
     if (h._stale) {
       // tracking glitch: keep the frozen filtered ray and hold state; ignore sticks/buttons this frame
-      h.stickX = 0; h.stickY = 0;
+      h.stickX = 0; h.stickY = 0; h.tip = false;
       h.hover = alive ? Game.pick(h) : { obj: null, t: 4.3 };
       continue;
     }
     h.hover = alive ? Game.pick(h) : { obj: null, t: 4.3 };
     if (!alive) {
-      h.laserOn = false; h.laserIdle = 0; h.stickX = 0; h.stickY = 0;
+      h.laserOn = false; h.laserIdle = 0; h.stickX = 0; h.stickY = 0; h.tip = false;
       h.prevTrig = h.btnTrig; h.prevSq = h.btnSq;
       continue;
     }
-    const trigEdge = h.btnTrig && !h.prevTrig, trigUp = !h.btnTrig && h.prevTrig;
+    const trigEdge = h.btnTrig && !h.prevTrig;
     const sqEdge = h.btnSq && !h.prevSq, sqUp = !h.btnSq && h.prevSq;
+    h.tip = h.btnTrig; // primary trigger = trigger actions (tip the kettle while carrying it)
     if (h.held && h.heldMode === 'laser') {
-      // tethered on the beam: trigger release drops; stick push/pull = farther/closer, left/right = spin
+      // tethered on the beam (held by squeeze): squeeze release drops; trigger stays free to tip; stick push/pull = farther/closer, left/right = spin
       h.laserOn = true; h.laserIdle = 0;
-      if (trigUp) Game.releaseHeld(h);
+      if (sqUp) Game.releaseHeld(h);
       else {
         h.joyX = damp(h.joyX || 0, expoStick(h.stickX), 14, dt);
         h.joyY = damp(h.joyY || 0, expoStick(h.stickY), 14, dt);
@@ -397,20 +417,20 @@ function stepXR(frame, pose, dt) {
       }
       h.stickX = 0; h.stickY = 0; // this controller's stick drives the tether, not walking / snap-turn
     } else if (h.held && h.heldMode === 'hand') {
-      // squeezed in the hand: release squeeze to drop; sticks stay free for walking / snap-turn
+      // squeezed in the hand: release squeeze to drop; trigger stays free; sticks stay free for walking / snap-turn
       h.laserOn = false;
       if (sqUp) Game.releaseHeld(h);
     } else {
-      // empty hand: squeeze = hand grab; primary trigger = filtered laser pointer / laser grab
-      if (sqEdge) Game.tryGrabHand(h);
-      else if (trigEdge) {
-        h.laserOn = true; h.laserIdle = 0;
-        const o = h.hover && h.hover.obj;
-        if (o) {
-          const caps = Game.caps(o);
-          if (caps && caps.click && !caps.grab) Game.clickAction(h, o);
-          else Game.grabObject(h, o, 'laser', 'trigger', h.hover.t);
+      // empty hand: squeeze/secondary grabs (close object into the hand, else the aimed object on the laser tether); trigger = activate / aim beam
+      if (sqEdge) {
+        if (!Game.tryGrabHand(h)) {
+          const o = h.hover && h.hover.obj, caps = o ? Game.caps(o) : null;
+          if (caps && caps.grab) Game.grabObject(h, o, 'laser', 'squeeze', h.hover.t);
         }
+      } else if (trigEdge) {
+        h.laserOn = true; h.laserIdle = 0;
+        const o = h.hover && h.hover.obj, caps = o ? Game.caps(o) : null;
+        if (caps && caps.click) Game.clickAction(h, o);
       }
       if (!h.held) {
         if (!h.btnTrig) { h.laserOn = false; h.laserIdle = 0; }
@@ -422,7 +442,7 @@ function stepXR(frame, pose, dt) {
       }
     }
     h.prevTrig = h.btnTrig; h.prevSq = h.btnSq;
-    h.prevGrab = h.btnTrig || h.btnSq; h.grabInput = h.prevGrab;
+    h.prevGrab = h.btnSq; h.grabInput = h.prevGrab;
   }
   // movement: left stick walks, right stick snap-turns (single right-handed controller walks with its stick)
   let mx = 0, my = 0, tx = 0;
