@@ -220,6 +220,23 @@ const wallOut = await ev(() => {
 });
 log('XR fast walk into thin wall', wallOut);
 check('XR fast walk stops at thin collider', wallOut.z > 18.65, wallOut);
+// 8b. VR avatar height is doubled relative to the 1.66m desktop eye line; desktop stays unchanged
+const heightOut = await ev(() => {
+  const { App, Game } = window.__emb;
+  const saved = { scale: App.xr.heightScale, yOff: App.xr.yOff, pos: App.rig.pos.slice(), yaw: App.rig.yaw };
+  App.xr.heightScale = XR_HEIGHT_SCALE; App.xr.yOff = xrHeightOffset(true);
+  App.rig.pos = [0, 0, 12]; App.rig.yaw = 0; App.rig.pitch = 0;
+  X.use('right'); X.aim([0, 1.3, 11], [0, 1.3, 10]); X.shot(1);
+  const xrHeadY = Game.viewCtx.headPos[1];
+  App.xr.heightScale = saved.scale; App.xr.yOff = saved.yOff; App.rig.pos = saved.pos; App.rig.yaw = saved.yaw;
+  stepDesktop(0.016);
+  const desktopEye = App.view.eye[1] - App.rig.pos[1];
+  resetWorld(); X.use('right');
+  return { xrHeadY: +xrHeadY.toFixed(3), desktopEye: +desktopEye.toFixed(2), offFloor: xrHeightOffset(true), offLocal: +xrHeightOffset(false).toFixed(2) };
+});
+log('avatar heights', heightOut);
+check('VR eye height is 2x the 1.66m baseline', Math.abs(heightOut.xrHeadY - 3.2) < 0.01 && heightOut.offFloor === 0 && Math.abs(heightOut.offLocal - 3.32) < 0.01, heightOut);
+check('desktop eye height unchanged', Math.abs(heightOut.desktopEye - 1.66) < 0.01, heightOut);
 // 9. visible hand avatars for both tracked controllers / hands
 await ev(() => { resetWorld(); App.rig.pos = [4.6, 0, -2.6]; App.rig.yaw = 0; App.xr.active = true; X.use('both'); X.aim([4.2, 1.3, -3.4], [4.6, 1.14, -4.5]); X.aimL([5.0, 1.3, -3.4], [5.0, 1.14, -4.5]); X.shot(3); });
 const handOut = await ev(() => {
