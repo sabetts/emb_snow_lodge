@@ -444,24 +444,23 @@ function stepXR(frame, pose, dt) {
       h.laserOn = false;
       if (sqUp) Game.releaseHeld(h);
     } else {
-      // empty hand: squeeze/secondary grabs (close object into the hand, else the aimed object on the laser tether); trigger = activate / aim beam
+      // empty hand: squeeze grabs close objects by hand; with the laser active it can tether-grab the aimed object. trigger activates/clicks and aims the beam.
       if (sqEdge) {
-        if (!Game.tryGrabHand(h)) {
+        if (!Game.tryGrabHand(h) && h.laserOn) {
           const o = h.hover && h.hover.obj, caps = o ? Game.caps(o) : null;
           if (caps && caps.grab) Game.grabObject(h, o, 'laser', 'squeeze', h.hover.t);
         }
-      } else if (trigEdge) {
+      }
+      if (trigEdge) {
         h.laserOn = true; h.laserIdle = 0;
         const o = h.hover && h.hover.obj, caps = o ? Game.caps(o) : null;
         if (caps && caps.click) Game.clickAction(h, o);
       }
-      if (!h.held) {
-        if (!h.btnTrig) { h.laserOn = false; h.laserIdle = 0; }
-        else if (h.laserOn) {
-          // the beam only persists while it rests on a clickable/draggable target, else it fades out after a few seconds
-          if (h.hover && h.hover.obj) h.laserIdle = 0;
-          else if ((h.laserIdle += dt) >= LASER_IDLE) h.laserOn = false;
-        }
+      if (!h.held && h.laserOn) {
+        // the beam stays on for 5 s, and indefinitely while it rests on an interactable target
+        const ho = h.hover && h.hover.obj, caps = ho ? Game.caps(ho) : null;
+        if (caps) h.laserIdle = 0;
+        else if ((h.laserIdle += dt) >= LASER_IDLE) { h.laserOn = false; h.laserIdle = 0; }
       }
     }
     h.prevTrig = h.btnTrig; h.prevSq = h.btnSq;

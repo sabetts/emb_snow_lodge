@@ -46,12 +46,25 @@ await ev(() => {
 // 1. primary trigger alone does not grab (kettle on stove)
 await ev(() => { X.aim([4.6, 1.3, -3.4], [4.78, 1.14, -4.5]); X.shot(16); });
 log('aimed at kettle', await ev(() => X.state()));
+// squeeze at distance with no active laser must not tether-grab
+await ev(() => { X.btn(1, true); X.shot(2); });
+const noLaser0 = await ev(() => X.state());
+log('squeeze far, no laser', noLaser0);
+check('XR squeeze without laser cannot tether-grab', noLaser0.held === null && noLaser0.laserOn === false, noLaser0);
+await ev(() => { X.btn(1, false); X.shot(3); });
 await ev(() => { X.btn(0, true); X.shot(3); });
 const trigOnly = await ev(() => X.state());
 log('trigger only (no grab)', trigOnly);
 check('XR primary trigger does not grab', trigOnly.held === null && trigOnly.laserOn === true, trigOnly);
 await ev(() => { X.btn(0, false); X.shot(3); });
-log('trigger released', await ev(() => X.state()));
+const relOn = await ev(() => ({ ...X.state(), idle: +X.h().laserIdle.toFixed(3) }));
+log('trigger released', relOn);
+check('XR trigger release keeps beam active on target', relOn.laserOn === true && relOn.idle === 0 && relOn.held === null, relOn);
+// the beam stays up indefinitely while resting on an interactable, even past the 5 s idle limit
+await ev(() => { X.shot(380); });
+const holdOn = await ev(() => ({ ...X.state(), idle: +X.h().laserIdle.toFixed(3) }));
+log('beam on interactable ~5.3s', holdOn);
+check('XR beam stays active on interactable past 5s', holdOn.laserOn === true && holdOn.idle === 0, holdOn);
 // 2. squeeze (secondary) -> laser tether grab at distance, zero snap
 const preK = await ev(() => { const o = Game.kettleObj; return { pos: o.pos.slice(), model: Array.from(o.model) }; });
 await ev(() => { X.btn(1, true); X.shot(2); });
@@ -119,16 +132,33 @@ const clickOut = await ev(() => {
 });
 log('click-only trigger', clickOut);
 check('XR trigger activates click-only object', clickOut.hov === 'fxclick' && clickOut.clicks === 1 && clickOut.held === null && clickOut.held2 === null, clickOut);
-// 5. idle beam timeout on trigger off-target
+// 5. off-target beam still lasts 5 s after activation, even after trigger release; gating after expiry
 await ev(() => { resetWorld(); X.aim([4.6, 1.3, -3.4], [4.6, 5.5, -3.6]); X.shot(4); X.btn(0, true); X.shot(1); });
 log('empty trigger beam', await ev(() => ({ ...X.state(), idle: +X.h().laserIdle.toFixed(2) })));
-await ev(() => { X.shot(220); });
+await ev(() => { X.btn(0, false); X.shot(1); });
+const releaseOff = await ev(() => ({ ...X.state(), idle: +X.h().laserIdle.toFixed(2) }));
+log('beam after trigger release (off target)', releaseOff);
+check('XR trigger release does not cancel beam', releaseOff.laserOn === true && releaseOff.held === null, releaseOff);
+await ev(() => { X.shot(330); });
+const beamOn = await ev(() => ({ ...X.state(), idle: +X.h().laserIdle.toFixed(2) }));
+log('off-target beam ~4.6s', beamOn);
+check('XR off-target beam still on before 5s', beamOn.laserOn === true && beamOn.idle > 4.4 && beamOn.idle < 5.0, { idle: beamOn.idle });
+await ev(() => { X.shot(40); });
 const beam1 = await ev(() => ({ ...X.state(), idle: +X.h().laserIdle.toFixed(2) }));
-log('empty trigger beam 3.05s', beam1);
-check('XR idle pointer beam times out', beam1.laserOn === false && beam1.held === null, { idle: beam1.idle });
-await ev(() => { X.btn(0, false); X.shot(3); });
+log('off-target beam ~5.2s', beam1);
+check('XR off-target beam times out after 5s', beam1.laserOn === false && beam1.held === null, { idle: beam1.idle });
+// expired beam: aiming back at the kettle and squeezing must only attempt a (too-far) hand grab
+await ev(() => { X.aim([4.6, 1.3, -3.4], [4.78, 1.14, -4.5]); X.shot(4); X.btn(1, true); X.shot(3); });
+const noBeamGrab = await ev(() => ({ ...X.state(), idle: +X.h().laserIdle.toFixed(2) }));
+log('squeeze aimed object with no active beam', noBeamGrab);
+check('XR no-beam squeeze does not laser-grab far object', noBeamGrab.held === null && noBeamGrab.laserOn === false, noBeamGrab);
+await ev(() => { X.btn(1, false); X.shot(2); X.btn(0, true); X.shot(1); X.btn(0, false); X.shot(1); });
+const retrig = await ev(() => X.state());
+log('trigger re-activates beam', retrig);
+check('XR trigger press re-activates expired beam', retrig.laserOn === true && retrig.held === null, retrig);
+await ev(() => { X.btn(0, false); X.btn(1, false); X.shot(3); });
 // 6. pose dropout while tether-held by squeeze: 1 frame keeps, >0.22s drops
-await ev(() => { resetWorld(); X.aim([4.6, 1.3, -3.4], [4.78, 1.14, -4.5]); X.shot(16); X.btn(1, true); X.shot(3); X.drop = true; X.shot(1); });
+await ev(() => { resetWorld(); X.aim([4.6, 1.3, -3.4], [4.78, 1.14, -4.5]); X.shot(16); X.btn(0, true); X.shot(1); X.btn(0, false); X.shot(1); X.btn(1, true); X.shot(3); X.drop = true; X.shot(1); });
 const drop1 = await ev(() => ({ held: X.state().held, active: X.h().active }));
 log('dropout 1 frame', drop1);
 check('XR 1-frame pose dropout holds item', drop1.held === 'kettle' && drop1.active === true, drop1);
