@@ -474,10 +474,11 @@ function stepXR(frame, pose, dt) {
   if (Math.abs(mx) < dz) mx = 0; if (Math.abs(my) < dz) my = 0; if (Math.abs(tx) < 0.6) tx = 0;
   if (alive && (mx || my)) {
     const fl = Math.hypot(headFwd[0], headFwd[2]) || 1, fx = headFwd[0] / fl, fz = headFwd[2] / fl;
-    const rx = -fz, rz = fx, sp = 2.5 * dt;
+    const rx = -fz, rz = fx, sp = XR_WALK_SPEED * dt;
     let dx = (fx * -my + rx * mx) * sp, dzm = (fz * -my + rz * mx) * sp;
     const ml = Math.hypot(dx, dzm); if (ml > sp) { dx *= sp / ml; dzm *= sp / ml; }
-    slideMove(rig.pos, dx, dzm, 0.28);
+    const steps = Math.max(1, Math.ceil(Math.hypot(dx, dzm) / 0.16));
+    for (let i = 0; i < steps; i++) slideMove(rig.pos, dx / steps, dzm / steps, 0.28);
   }
   rig.pos[1] = damp(rig.pos[1], floorYAt(rig.pos[0], rig.pos[2]), 10, dt);
   // snap turn about the head (latched: stick must return to centre before the next snap)

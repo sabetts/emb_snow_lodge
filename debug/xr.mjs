@@ -183,7 +183,26 @@ check('XR trigger press starts revive', xrD3.state === 'revive', xrD3);
 await ev(() => { X.btn(0, false); X.shot(120); });
 const xrD4 = await ev(() => ({ state: Game.death.state, rig: App.rig.pos.map(v => +v.toFixed(2)) }));
 check('XR revive returns to spawn', xrD4.state === 'alive' && xrD4.rig[0] === 0 && xrD4.rig[2] === 3.2, xrD4);
-// 8. visible hand avatars for both tracked controllers / hands
+// 8. XR walking top speed doubled to 5.0 m/s, still colliding on sub-steps
+await ev(() => {
+  resetWorld(); X.use('right'); X.btn(0, false); X.btn(1, false);
+  App.rig.pos = [-22, 0, 24]; App.rig.yaw = 0; App.rig.pitch = 0; X.stick(0, 0); X.shot(2);
+  X.stick(0, -1); X.shot(72); X.stick(0, 0); X.shot(2);
+});
+const fastWalk = await ev(() => ({ rig: App.rig.pos.map(v => +v.toFixed(3)), dist: +Math.hypot(App.rig.pos[0] + 22, App.rig.pos[2] - 24).toFixed(3) }));
+log('XR walk 1s full stick', fastWalk);
+check('XR walk top speed is 5.0 m/s', fastWalk.dist > 4.85 && fastWalk.dist < 5.1 && Math.abs(fastWalk.rig[0] + 22) < 0.05, fastWalk);
+const wallOut = await ev(() => {
+  const { App, World } = window.__emb;
+  World.colliders.push({ t: 'b', x0: -23, x1: -21, z0: 18.4, z1: 18.42 });
+  App.rig.pos = [-22, 0, 19.0]; App.rig.yaw = 0; App.rig.pitch = 0;
+  X.stick(0, -1); X.shot(3, 0.05); X.stick(0, 0); X.shot(1, 0.016);
+  const z = App.rig.pos[2]; World.colliders.pop();
+  return { z: +z.toFixed(3) };
+});
+log('XR fast walk into thin wall', wallOut);
+check('XR fast walk stops at thin collider', wallOut.z > 18.65, wallOut);
+// 9. visible hand avatars for both tracked controllers / hands
 await ev(() => { resetWorld(); App.rig.pos = [4.6, 0, -2.6]; App.rig.yaw = 0; App.xr.active = true; X.use('both'); X.aim([4.2, 1.3, -3.4], [4.6, 1.14, -4.5]); X.aimL([5.0, 1.3, -3.4], [5.0, 1.14, -4.5]); X.shot(3); });
 const handOut = await ev(() => {
   const { App, Game } = window.__emb, l = App.hands[0], r = App.hands[1];
