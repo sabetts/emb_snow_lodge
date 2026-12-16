@@ -3,16 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-<title>EMB — Electric Moon Bananas</title>
+<title>Embodied Moon Bananas</title>
 <style>
   html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:#05070d; color:#f3e7d0;
     font-family: ui-sans-serif, system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; -webkit-user-select:none; user-select:none; }
   #c { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; }
   #start { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px;
     background: radial-gradient(ellipse at 50% 60%, rgba(30,18,10,.72), rgba(4,6,12,.92) 70%); cursor:pointer; z-index:10; text-align:center; }
-  #start h1 { margin:0; font-size: clamp(46px, 11vw, 120px); letter-spacing: .28em; padding-left:.28em; font-weight: 800;
+  #start h1 { margin:0; max-width: 94vw; font-size: clamp(30px, 7.2vw, 100px); line-height: 1.04; letter-spacing: .16em; padding-left:.16em; font-weight: 800;
     color:#ffe9a8; text-shadow: 0 0 18px rgba(255,190,80,.75), 0 0 60px rgba(255,140,40,.45); }
-  #start h2 { margin:0; font-size: clamp(12px, 2.2vw, 20px); letter-spacing: .42em; padding-left:.42em; font-weight: 600;
+  #start h1 span { display:block; }
+  #start h2 { margin: 10px 0 0; font-size: clamp(11px, 1.9vw, 18px); letter-spacing: .4em; padding-left:.4em; font-weight: 600;
     color:#9fe8ff; text-shadow: 0 0 14px rgba(80,200,255,.7); text-transform: uppercase; }
   #start p { margin: 18px 0 0; font-size: 13px; letter-spacing:.18em; text-transform:uppercase; color: rgba(243,231,208,.6); }
   #start.hide { display:none; }
@@ -35,9 +36,9 @@
 <div id="hint"></div>
 <button id="vrbtn">Enter VR</button>
 <div id="start">
-  <h1>EMB</h1>
-  <h2>Electric Moon Bananas</h2>
-  <p>high altitude lodge &nbsp;·&nbsp; click or tap to come in from the cold</p>
+  <h1><span>Embodied</span><span>Moon Bananas</span></h1>
+  <h2>High Altitude Lodge</h2>
+  <p>click or tap to come in from the cold</p>
 </div>
 <div id="err"></div>
 <script>
