@@ -122,7 +122,7 @@ class Renderer {
     this.part = this._prog(PART_VS, PART_FS);
     this.fade = this._prog(FADE_VS, FADE_FS);
     // sprite quad
-    const q = [-0.5, -0.5, 0, 0, 0,  0.5, -0.5, 0, 1, 0,  0.5, 0.5, 0, 1, 1,  -0.5, 0.5, 0, 0, 1];
+    const q = [-0.5, -0.5, 0, 0, 0,  0.5, -0.5, 0, 1, 0,  -0.5, 0.5, 0, 0, 1,  0.5, 0.5, 0, 1, 1];
     this.quadVAO = gl.createVertexArray();
     gl.bindVertexArray(this.quadVAO);
     const qb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, qb);

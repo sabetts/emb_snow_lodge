@@ -328,10 +328,16 @@ function buildCave(g, glow) {
     g.push(); g.translate(x, 0, z); g.rotY(hash(x) * 4); g.cone(r, h, 9, sh(PAL.rockDark, 0.9 + hash(z) * 0.25), { capBot: false }); g.pop();
     g.push(); g.translate(x, h * 0.6, z); g.rotY(hash(x + 2) * 4); g.cone(r * 0.44, h * 0.42, 9, [0.34, 0.4, 0.55], { capBot: false }); g.pop();
   }
-  // icicles at the mouth
-  for (const [x, y, z, len] of [[0.2, 3.2, 38.1, 0.6], [0.9, 3.2, 37.95, 0.4], [1.8, 3.2, 38.0, 0.9], [2.7, 3.2, 37.9, 0.45], [3.5, 3.2, 38.05, 0.7], [0.5, 3.2, 39.2, 0.5], [3.2, 3.2, 39.3, 0.8]]) {
-    g.push(); g.translate(x, y, z); g.rotX(PI); g.cone(0.075, len, 6, [0.6, 0.8, 0.95], { capBot: false }); g.pop();
+  // icicles under the lintel lip + snow framing the mouth
+  for (const [x, y, z, len] of [[0.2, 3.24, 37.05, 0.7], [0.9, 3.24, 36.98, 0.45], [1.8, 3.24, 37.02, 0.95], [2.7, 3.24, 36.96, 0.5], [3.5, 3.24, 37.04, 0.8], [0.5, 3.24, 37.0, 0.55], [3.2, 3.24, 37.0, 0.85], [1.3, 3.24, 36.97, 0.4], [2.3, 3.24, 36.99, 0.6]]) {
+    g.push(); g.translate(x, y, z); g.rotX(PI); g.cone(0.08, len, 6, [0.62, 0.82, 0.97], { capBot: false }); g.pop();
   }
+  g.ellipsoid(1.9, 7.74, 37.55, 3.1, 0.5, 1.0, 10, 5, PAL.snow);
+  g.ellipsoid(-0.55, 3.5, 37.2, 1.0, 0.6, 0.55, 8, 5, PAL.snow);
+  g.ellipsoid(4.35, 3.5, 37.2, 1.0, 0.6, 0.55, 8, 5, PAL.snow);
+  g.ellipsoid(-4.2, 0.4, 37.1, 3.4, 0.75, 1.5, 9, 5, PAL.snow);
+  g.ellipsoid(8.2, 0.4, 37.1, 3.4, 0.75, 1.5, 9, 5, PAL.snow);
+  g.ellipsoid(1.9, 0.25, 36.9, 4.6, 0.35, 0.8, 10, 5, PAL.snowDim);
   // tunnel interior (inward-facing)
   const rc = [0.215, 0.205, 0.24];
   const zs = [38.0, 39.3, 40.6, 41.9, 43.3];
@@ -355,7 +361,7 @@ function buildCave(g, glow) {
   const cx = 2, cz = 46.5;
   const prof = [[4.9, 0.0], [4.6, 2.1], [3.6, 3.6], [1.9, 4.8], [0.25, 5.2]];
   const cols = [[0.20, 0.19, 0.235], [0.16, 0.15, 0.19], [0.19, 0.18, 0.215], [0.14, 0.13, 0.17]];
-  g.push(); g.translate(cx, 0, cz); g.lathe(prof, 13, rc, { flat: true, inward: true, colors: cols }); g.pop();
+  g.push(); g.translate(cx, 0, cz); g.lathe(prof, 13, rc, { flat: true, inward: true, colors: cols, skip: (i, j) => (j <= 2 && (i === 9 || i === 10)) }); g.pop();
   // chamber floor
   { const n = [0, 1, 0], seg = 16; for (let i = 0; i < seg; i++) { const a0 = i / seg * TAU, a1 = (i + 1) / seg * TAU; g.tri([cx, 0.03, cz], [cx + 4.8 * Math.cos(a0), 0.03, cz + 4.8 * Math.sin(a0)], [cx + 4.8 * Math.cos(a1), 0.03, cz + 4.8 * Math.sin(a1)], [0.20, 0.19, 0.23], n); } }
   // boulders & stalagmites
@@ -405,12 +411,12 @@ function buildWorld(renderer) {
   teller('Rusty', -1.0, -0.5, -0.245, 'sit', { top: [0.36, 0.12, 0.32], bottom: [0.14, 0.13, 0.12], hatType: 'beanie', hat: [0.85, 0.45, 0.12], skin: [0.78, 0.60, 0.48], shoe: [0.35, 0.3, 0.22] });
   teller('Pannier', -2.7, 1.25, -0.42, 'stand', { top: [0.12, 0.38, 0.30], bottom: [0.09, 0.09, 0.11], hatType: 'cap', hat: [0.85, 0.74, 0.2], beard: [0.5, 0.42, 0.34], bottle: [0.4, 0.2, 0.08], skin: [0.7, 0.5, 0.38] });
   teller('Soak', -11.2, 15, -PI / 2, 'soak', { top: [0.62, 0.28, 0.1], bottom: [0.1, 0.1, 0.1], hatType: 'towel', skin: [0.8, 0.62, 0.5], longSleeve: false });
-  teller('Mud', -14.0, 9.6, -PI / 2, 'fix', { top: [0.5, 0.16, 0.12], bottom: [0.12, 0.14, 0.2], hatType: 'helmet', hat: [0.9, 0.86, 0.75], hat2: [0.15, 0.15, 0.18], skin: [0.55, 0.38, 0.28] });
+  teller('Mud', -15.6, 10.55, -0.8, 'fix', { top: [0.5, 0.16, 0.12], bottom: [0.12, 0.14, 0.2], hatType: 'helmet', hat: [0.9, 0.86, 0.75], hat2: [0.15, 0.15, 0.18], skin: [0.55, 0.38, 0.28] });
   teller('Bassline', L.fuselage.x, 34.55, 0, 'dj', { top: [0.92, 0.25, 0.65], bottom: [0.07, 0.07, 0.1], hatType: 'shades', skin: [0.45, 0.3, 0.24], longSleeve: true, yOffset: 0.98 });
   const dj = World.tellers[5]; dj.pos[1] = 0.98;
 
   // signs
-  World.signs.push({ id: 'lodge', pos: [0, 3.03, 5.46], yaw: 0, w: 4.25, h: 1.18 });
+  World.signs.push({ id: 'lodge', pos: [0, 3.02, 5.48], yaw: 0, w: 3.9, h: 1.1 });
   World.signs.push({ id: 'stories', pos: [-3.95, 2.05, 4.9], yaw: PI, w: 1.85, h: 0.5 });
   World.signs.push({ id: 'coffee', pos: [5.86, 2.55, -2.5], yaw: -PI / 2, w: 1.25, h: 0.46 });
 

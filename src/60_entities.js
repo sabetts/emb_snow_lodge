@@ -1,7 +1,7 @@
 // Dynamic objects, gameplay systems, enemies, fireworks, particles, environment + audio state.
 const KETTLE_SPOUT = [0.286, 0.28, 0], CUP_RIM = [0, 0.125, 0], FL_LENS = [0, 0, -0.085];
 const ENV = {
-  outdoor: { ambSky: [0.105, 0.14, 0.25], ambGround: [0.055, 0.075, 0.14], sunDir: V.norm([-0.38, 0.72, 0.58]), sunCol: [0.27, 0.35, 0.58], fogColor: [0.042, 0.062, 0.125], fog: [22, 94, 0.88] },
+  outdoor: { ambSky: [0.15, 0.195, 0.34], ambGround: [0.08, 0.105, 0.19], sunDir: V.norm([-0.45, 0.8, 0.38]), sunCol: [0.3, 0.39, 0.64], fogColor: [0.042, 0.062, 0.125], fog: [22, 94, 0.88] },
   lodge: { ambSky: [0.16, 0.105, 0.07], ambGround: [0.075, 0.048, 0.032], sunDir: [0, 1, 0], sunCol: [0, 0, 0], fogColor: [0.045, 0.032, 0.025], fog: [7, 40, 0.7] },
   rave: { ambSky: [0.075, 0.03, 0.14], ambGround: [0.035, 0.02, 0.075], sunDir: [0, 1, 0], sunCol: [0, 0, 0], fogColor: [0.03, 0.014, 0.065], fog: [5, 27, 0.62] },
   igloo: { ambSky: [0.14, 0.125, 0.2], ambGround: [0.07, 0.06, 0.10], sunDir: [0, 1, 0], sunCol: [0, 0, 0], fogColor: [0.05, 0.05, 0.09], fog: [4, 25, 0.7] },
@@ -444,9 +444,9 @@ function updateObjects(dt, ctx) {
   }
   // hot tub steam
   if (Math.hypot(head[0] - L.hotTub[0], head[2] - L.hotTub[2]) < 30) {
-    emitRate('tubsteam', 13, dt, () => {
-      const a = rand(0, TAU), r = Math.sqrt(Math.random()) * 1.35;
-      Game.glow.spawn(L.hotTub[0] + Math.cos(a) * r, 0.9, L.hotTub[2] + Math.sin(a) * r, rand(-0.12, 0.12), rand(0.3, 0.62), rand(-0.12, 0.12), rand(1.4, 2.7), rand(0.07, 0.11), rand(0.24, 0.36), [0.72, 0.84, 0.95], 0.15, -0.08, 0.55);
+    emitRate('tubsteam', 17, dt, () => {
+      const a = rand(0, TAU), r = Math.sqrt(Math.random()) * 1.38;
+      Game.glow.spawn(L.hotTub[0] + Math.cos(a) * r, 0.9, L.hotTub[2] + Math.sin(a) * r, rand(-0.14, 0.14), rand(0.32, 0.68), rand(-0.14, 0.14), rand(1.5, 2.9), rand(0.09, 0.15), rand(0.3, 0.46), [0.72, 0.84, 0.95], 0.2, -0.08, 0.55);
     });
   }
   // --- flashlight ---

@@ -28,7 +28,7 @@ const PAL = {
   snow: [0.62, 0.68, 0.83], snowDim: [0.46, 0.52, 0.68], snowTop: [0.74, 0.80, 0.93],
   wood: [0.27, 0.16, 0.09], woodDark: [0.15, 0.09, 0.055], woodLight: [0.44, 0.30, 0.17], woodWarm: [0.36, 0.22, 0.11],
   floor: [0.28, 0.18, 0.10],
-  stone: [0.27, 0.28, 0.33], stoneDark: [0.15, 0.15, 0.18], rock: [0.16, 0.19, 0.27], rockDark: [0.11, 0.12, 0.17],
+  stone: [0.27, 0.28, 0.33], stoneDark: [0.15, 0.15, 0.18], rock: [0.34, 0.39, 0.54], rockDark: [0.24, 0.28, 0.42],
   pine: [0.04, 0.10, 0.09], pineSnow: [0.36, 0.44, 0.58],
   iron: [0.065, 0.065, 0.075], steel: [0.55, 0.60, 0.68], rubber: [0.035, 0.035, 0.045],
   ice: [0.52, 0.76, 0.94], iceLight: [0.80, 0.92, 1.0], iceDeep: [0.28, 0.52, 0.84],
@@ -375,7 +375,7 @@ function buildLodge(g, glow, warmGlow) {
     g.push(); g.translate(s * 2.2, 2.48, 7.22); g.box(0.22, 0.05, 0.22, PAL.iron); g.pop();
     g.push(); g.translate(s * 2.2, 2.2, 7.22); g.box(0.2, 0.04, 0.2, PAL.iron); g.pop();
   }
-  g.push(); g.translate(0, 2.62, 6.35); g.rotX(0.16); g.box(5.1, 0.14, 2.3, PAL.woodDark, { top: PAL.snowTop }); g.pop();
+  g.push(); g.translate(0, 2.5, 6.68); g.rotX(0.13); g.box(5.2, 0.14, 1.9, PAL.woodDark, { top: PAL.snowTop }); g.pop();
   // snow bank against walls
   for (const s of [-1, 1]) {
     g.push(); g.translate(s * 6.7, -0.1, 0); g.scale(0.9, 0.55, 5.4); g.sphere(1, 9, 5, PAL.snow); g.pop();
