@@ -51,5 +51,19 @@ check('zombie death click starts revive', zClick === 'revive', { state: zClick }
 await waitUntil(() => window.__emb.Game.death.state === 'alive', 10000);
 const zReset = await ev(() => ({ alive: Game.death.state, pos: App.rig.pos.map(v => +v.toFixed(2)) }));
 check('zombie revive returns to lodge spawn', zReset.alive === 'alive' && zReset.pos[0] === 0 && zReset.pos[2] === 3.2, zReset);
+// getting too close to the yeti eats you even while asleep and without the flashlight
+await ev(() => { resetWorld(); T.tp(3.3, 46.5); }); await wait(800);
+const safe = await st();
+check('just outside yeti reach is safe', safe.death === 'alive', safe);
+await ev(() => { T.tp(3.1, 47.2); });
+const prox = await waitUntil(() => window.__emb.Game.death.state === 'dying' && window.__emb.Game.death.cause === 'yeti', 6000, 120);
+check('too close to yeti gets eaten', !!prox, await st());
+await waitUntil(() => window.__emb.Game.death.t > 0.8, 6000, 120); await wait(500);
+const pWait = await st();
+check('yeti proximity death waits for click', pWait.death === 'dying' && pWait.cause === 'yeti', pWait);
+await shot('yeti_close_death.png');
+await ev(() => T.click()); await wait(250);
+check('click revives after yeti proximity death', (await ev(() => Game.death.state)) === 'revive');
+await waitUntil(() => window.__emb.Game.death.state === 'alive', 10000);
 finish('yeti', errors);
 await browser.close();

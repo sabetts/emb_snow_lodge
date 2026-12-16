@@ -4,6 +4,7 @@ const KETTLE_SPOUT = [0.286, 0.28, 0], CUP_RIM = [0, 0.125, 0], FL_LENS = [0, 0,
 const TETHER_MIN = 0.12, TETHER_MAX = 4.5, TETHER_SPEED = 1.6, SPIN_SPEED = 2.2;
 const LASER_IDLE = 3.0, LASER_RANGE = 4.5, JOY_DEAD = 0.2, HAND_REACH = 0.42;
 const DEATH_FADE = 0.55, REVIVE_TIME = 1.4;
+const YETI_EAT = 1.45;
 const ENV = {
   outdoor: { ambSky: [0.15, 0.195, 0.34], ambGround: [0.08, 0.105, 0.19], sunDir: V.norm([-0.45, 0.8, 0.38]), sunCol: [0.3, 0.39, 0.64], fogColor: [0.042, 0.062, 0.125], fog: [22, 94, 0.88] },
   lodge: { ambSky: [0.16, 0.105, 0.07], ambGround: [0.075, 0.048, 0.032], sunDir: [0, 1, 0], sunCol: [0, 0, 0], fogColor: [0.045, 0.032, 0.025], fog: [7, 40, 0.7] },
@@ -180,7 +181,7 @@ function makeDeathCanvas(kind) {
   const c = document.createElement('canvas'); c.width = 1024; c.height = 300;
   const ctx = c.getContext('2d'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const big = kind === 'yeti' ? 'THE YETI ATE YOU' : 'THE SNOW ZOMBIE GOT YOU';
-  const sub = kind === 'yeti' ? 'you woke him. try not to shine it in his eyes.' : 'he is slow. you are faster than that.';
+  const sub = kind === 'yeti' ? 'keep your distance. and the light out of his eyes.' : 'he is slow. you are faster than that.';
   ctx.shadowColor = kind === 'yeti' ? 'rgba(255,60,40,0.9)' : 'rgba(120,200,255,0.85)'; ctx.shadowBlur = 26;
   // shrink the title until it fits the full card width (so "YOU" is never cropped off)
   let fs = 96;
@@ -759,6 +760,11 @@ function updateYeti(dt, ctx) {
   } else if (Y.state === 'waking') {
     Y.t += dt;
     if (Y.t > 1.55) { Y.state = 'sleep'; Y.t = 0; kill('yeti'); }
+  }
+  // wandering too close gets you eaten, asleep or awake
+  if (Game.death.state === 'alive') {
+    const ddx = ctx.headPos[0] - yx, ddz = ctx.headPos[2] - yz;
+    if (ddx * ddx + ddz * ddz < YETI_EAT * YETI_EAT) { Y.state = 'sleep'; Y.wake = 0; Y.t = 0; kill('yeti'); }
   }
   Y.eyeTint = Y.state === 'waking' ? [1.0, 0.1, 0.05] : mixC([0.22, 0.32, 0.55], [1.0, 0.35, 0.1], clamp(Y.wake * 1.2, 0, 1));
   Y.eyeAmt = Y.state === 'waking' ? 2.2 : 0.55 + 0.9 * Y.wake + (Y.lit ? 0.35 : 0.12 * Math.sin(Game.time * 1.7));
