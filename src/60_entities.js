@@ -776,7 +776,7 @@ function updateZombie(dt, ctx) {
   let tx, tz, speed = 0.95, chasing = false;
   if (outside && dp < 15 && Game.death.state === 'alive') {
     tx = p[0]; tz = p[2]; speed = 1.5; chasing = true;
-    if (dp < 6) speed = 1.85; // closes in, but sprinting (5.0 m/s) still beats him
+    if (dp < 6) speed = 1.85; // closes in, but running (10.0 m/s) still beats him
   } else {
     const wp = ZOMBIE_WP[(Z.wp || 0) % ZOMBIE_WP.length];
     const dwx = wp[0] - Z.pos[0], dwz = wp[1] - Z.pos[2];

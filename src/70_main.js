@@ -168,8 +168,10 @@ function stepDesktop(dt) {
   if (!alive) { mf = 0; mr = 0; }
   if (mf || mr) {
     const fl = Math.hypot(fwd[0], fwd[2]) || 1, fx = fwd[0] / fl, fz = fwd[2] / fl, l = Math.hypot(mf, mr);
-    const speed = ((K.ShiftLeft || K.ShiftRight || App.sprint) ? 5.0 : 2.9) * dt / l;
-    slideMove(rig.pos, (fx * mf + right[0] * mr) * speed, (fz * mf + right[2] * mr) * speed, 0.28);
+    const speed = ((K.ShiftLeft || K.ShiftRight || App.sprint) ? 10.0 : 2.9) * dt / l;
+    const mdx = (fx * mf + right[0] * mr) * speed, mdz = (fz * mf + right[2] * mr) * speed;
+    const steps = Math.max(1, Math.ceil(Math.hypot(mdx, mdz) / 0.16));
+    for (let i = 0; i < steps; i++) slideMove(rig.pos, mdx / steps, mdz / steps, 0.28);
   }
   rig.pos[1] = damp(rig.pos[1], floorYAt(rig.pos[0], rig.pos[2]), 11, dt);
   const eye = [rig.pos[0], rig.pos[1] + 1.66, rig.pos[2]];

@@ -262,7 +262,7 @@ await page.keyboard.up('KeyW'); await wait(150);
 const sEnd = await ev(() => App.sprint);
 const dblDist = z3 - z2;
 log('E double-tap W', { singleSprint: sSingle, afterUp: sAfter, singleDist: +singleDist.toFixed(2), doubleSprint: sDouble, afterUp2: sEnd, dblDist: +dblDist.toFixed(2), ratio: +(dblDist / (singleDist || 1)).toFixed(2) });
-check('double-tap W runs, single tap walks', !sSingle && !sAfter && sDouble && !sEnd && dblDist > singleDist * 1.25, { singleDist: +singleDist.toFixed(2), dblDist: +dblDist.toFixed(2) });
+check('double-tap W run is ~twice as fast', !sSingle && !sAfter && sDouble && !sEnd && dblDist > singleDist * 2.3, { singleDist: +singleDist.toFixed(2), dblDist: +dblDist.toFixed(2), speedRatio: +(dblDist / (singleDist || 1) / (500 / 620)).toFixed(2) });
 // ArrowUp double-tap
 await ev(() => { tp(0, 8, Math.PI, 0); }); await wait(200);
 await page.keyboard.down('ArrowUp'); await wait(70); await page.keyboard.up('ArrowUp'); await wait(90); await page.keyboard.down('ArrowUp'); await wait(100);
