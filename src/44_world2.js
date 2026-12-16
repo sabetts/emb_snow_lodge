@@ -400,8 +400,8 @@ function buildWorld(renderer) {
   buildFuselage(g, glow, dRings, dTiles, dDisco);
   buildCave(g, glow);
   // lanterns around the courtyard & plaza
-  for (const [lx, lz] of [[-5.6, 9.6], [5.6, 9.6], [6.2, 20.6], [-6.4, 22.6], [8.6, 31.8], [3.6, 34.6]]) addLantern(g, glow, lx, lz, 2.25);
-  colCircle(-5.6, 9.6, 0.2); colCircle(5.6, 9.6, 0.2); colCircle(6.2, 20.6, 0.2); colCircle(-6.4, 22.6, 0.2); colCircle(8.6, 31.8, 0.2); colCircle(3.6, 34.6, 0.2);
+  for (const [lx, lz] of [[-5.4, 10.9], [5.6, 9.6], [6.2, 20.6], [-6.4, 22.6], [8.6, 31.8], [3.6, 34.6]]) addLantern(g, glow, lx, lz, 2.25);
+  colCircle(-5.4, 10.9, 0.2); colCircle(5.6, 9.6, 0.2); colCircle(6.2, 20.6, 0.2); colCircle(-6.4, 22.6, 0.2); colCircle(8.6, 31.8, 0.2); colCircle(3.6, 34.6, 0.2);
   // NPCs (war-story tellers)
   const teller = (name, x, z, yaw, pose, o) => {
     const head = addCyclist(g, x, z, yaw, pose, o);
@@ -412,7 +412,7 @@ function buildWorld(renderer) {
   teller('Rusty', -1.0, -0.5, -0.245, 'sit', { top: [0.36, 0.12, 0.32], bottom: [0.14, 0.13, 0.12], hatType: 'beanie', hat: [0.85, 0.45, 0.12], skin: [0.78, 0.60, 0.48], shoe: [0.35, 0.3, 0.22] });
   teller('Pannier', -2.7, 1.25, -0.42, 'stand', { top: [0.12, 0.38, 0.30], bottom: [0.09, 0.09, 0.11], hatType: 'cap', hat: [0.85, 0.74, 0.2], beard: [0.5, 0.42, 0.34], bottle: [0.4, 0.2, 0.08], skin: [0.7, 0.5, 0.38] });
   teller('Soak', -11.2, 15, -PI / 2, 'soak', { top: [0.62, 0.28, 0.1], bottom: [0.1, 0.1, 0.1], hatType: 'towel', skin: [0.8, 0.62, 0.5], longSleeve: false });
-  teller('Mud', -15.6, 10.55, -0.8, 'fix', { top: [0.5, 0.16, 0.12], bottom: [0.12, 0.14, 0.2], hatType: 'helmet', hat: [0.9, 0.86, 0.75], hat2: [0.15, 0.15, 0.18], skin: [0.55, 0.38, 0.28] });
+  teller('Mud', -13.6, 12.25, -0.7, 'fix', { top: [0.5, 0.16, 0.12], bottom: [0.12, 0.14, 0.2], hatType: 'helmet', hat: [0.9, 0.86, 0.75], hat2: [0.15, 0.15, 0.18], skin: [0.55, 0.38, 0.28] });
   teller('Bassline', L.fuselage.x, 34.55, 0, 'dj', { top: [0.92, 0.25, 0.65], bottom: [0.07, 0.07, 0.1], hatType: 'shades', skin: [0.45, 0.3, 0.24], longSleeve: true, yOffset: 0.98 });
   const dj = World.tellers[5]; dj.pos[1] = 0.98;
 

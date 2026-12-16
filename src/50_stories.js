@@ -162,22 +162,23 @@ const SIGN_DRAW = {
     const ctx = c.getContext('2d');
     plankBg(ctx, w, h, '#16211d', '#0a100e');
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.font = 'italic 700 58px Georgia, "Times New Roman", serif'; ctx.fillStyle = '#f1e7d3'; ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 2;
-    ctx.fillText('war stories told here', w / 2, h * 0.46);
+    ctx.font = 'italic 700 46px Georgia, "Times New Roman", serif'; ctx.fillStyle = '#f1e7d3'; ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 2;
+    ctx.fillText('war stories told here', w / 2, h * 0.44);
     ctx.strokeStyle = 'rgba(241,231,211,0.6)'; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(w * 0.22, h * 0.74); ctx.quadraticCurveTo(w * 0.5, h * 0.66, w * 0.78, h * 0.74); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(w * 0.22, h * 0.76); ctx.quadraticCurveTo(w * 0.5, h * 0.67, w * 0.78, h * 0.76); ctx.stroke();
   },
   coffee(c, w, h) {
     const ctx = c.getContext('2d');
     ctx.fillStyle = '#e8dcc3'; rr(ctx, 6, 6, w - 12, h - 12, 22); ctx.fill();
     ctx.strokeStyle = '#5a3a1e'; ctx.lineWidth = 8; rr(ctx, 12, 12, w - 24, h - 24, 18); ctx.stroke();
+    // steam curls sit above the word, clear of the glyphs
+    ctx.strokeStyle = '#8a5a2a'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+    for (const sx of [-16, 0, 16]) { ctx.beginPath(); ctx.moveTo(w / 2 + sx, 42); ctx.quadraticCurveTo(w / 2 + sx + 8, 34, w / 2 + sx, 26); ctx.stroke(); }
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.font = '900 76px Georgia, serif'; ctx.fillStyle = '#4a2a12';
-    ctx.fillText('COFFEE', w / 2, h * 0.44);
-    ctx.font = 'italic 700 28px Georgia, serif'; ctx.fillStyle = '#7a4a22';
-    ctx.fillText('boil it yourself · the stove is wood-fired', w / 2, h * 0.78);
-    ctx.strokeStyle = '#4a2a12'; ctx.lineWidth = 5; ctx.lineCap = 'round';
-    for (const sx of [-18, 0, 18]) { ctx.beginPath(); ctx.moveTo(w / 2 + sx, h * 0.33); ctx.quadraticCurveTo(w / 2 + sx + 10, h * 0.28, w / 2 + sx, h * 0.23); ctx.stroke(); }
+    ctx.font = '900 62px Georgia, serif'; ctx.fillStyle = '#4a2a12';
+    ctx.fillText('COFFEE', w / 2, h * 0.47);
+    ctx.font = 'italic 700 21px Georgia, serif'; ctx.fillStyle = '#7a4a22';
+    ctx.fillText('wood-fired · boil it yourself', w / 2, h * 0.8);
   },
 };
 function makeSignCanvas(id) {
@@ -188,21 +189,22 @@ function makeSignCanvas(id) {
   return c;
 }
 function makeSpeechCanvas(name, text) {
-  const W = 1024, ctx0 = document.createElement('canvas').getContext('2d');
-  ctx0.font = 'italic 600 46px Georgia, "Times New Roman", serif';
-  const lines = wrapText(ctx0, text, W - 130);
-  const lh = 60, H = 92 + lines.length * lh + 34 + 26;
+  // 768px wide keeps the synchronous canvas redraw cheap while the bubble still covers ~1.3 m in world
+  const W = 768, FONT = 'italic 600 42px Georgia, "Times New Roman", serif', ctx0 = document.createElement('canvas').getContext('2d');
+  ctx0.font = FONT;
+  const lines = wrapText(ctx0, text, W - 100);
+  const lh = 54, H = 84 + lines.length * lh + 40;
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = 'rgba(10,12,18,0.82)'; rr(ctx, 14, 10, W - 28, H - 50, 34); ctx.fill();
-  ctx.strokeStyle = 'rgba(255,214,150,0.34)'; ctx.lineWidth = 4; rr(ctx, 14, 10, W - 28, H - 50, 34); ctx.stroke();
+  ctx.fillStyle = 'rgba(10,12,18,0.84)'; rr(ctx, 10, 8, W - 20, H - 44, 26); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,214,150,0.34)'; ctx.lineWidth = 3; rr(ctx, 10, 8, W - 20, H - 44, 26); ctx.stroke();
   // tail
-  ctx.fillStyle = 'rgba(10,12,18,0.82)'; ctx.beginPath(); ctx.moveTo(W / 2 - 26, H - 42); ctx.lineTo(W / 2, H - 4); ctx.lineTo(W / 2 + 26, H - 42); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = 'rgba(10,12,18,0.84)'; ctx.beginPath(); ctx.moveTo(W / 2 - 20, H - 38); ctx.lineTo(W / 2, H - 4); ctx.lineTo(W / 2 + 20, H - 38); ctx.closePath(); ctx.fill();
   ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
-  ctx.font = '700 27px "Trebuchet MS", "Segoe UI", sans-serif'; ctx.fillStyle = '#ffc76a';
-  spaced(ctx, name.toUpperCase(), 52, 54, 5, 'left');
-  ctx.strokeStyle = 'rgba(255,199,106,0.35)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(52, 78); ctx.lineTo(W - 52, 78); ctx.stroke();
-  ctx.font = 'italic 600 46px Georgia, "Times New Roman", serif'; ctx.fillStyle = '#f6ecd9';
-  for (let i = 0; i < lines.length; i++) ctx.fillText(lines[i], 52, 118 + i * lh);
+  ctx.font = '700 24px "Trebuchet MS", "Segoe UI", sans-serif'; ctx.fillStyle = '#ffc76a';
+  spaced(ctx, name.toUpperCase(), 38, 42, 4, 'left');
+  ctx.strokeStyle = 'rgba(255,199,106,0.35)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(38, 64); ctx.lineTo(W - 38, 64); ctx.stroke();
+  ctx.font = FONT; ctx.fillStyle = '#f6ecd9';
+  for (let i = 0; i < lines.length; i++) ctx.fillText(lines[i], 38, 96 + i * lh);
   return c;
 }

@@ -8,7 +8,7 @@ const ENV = {
   cave: { ambSky: [0.012, 0.014, 0.02], ambGround: [0.004, 0.005, 0.008], sunDir: [0, 1, 0], sunCol: [0, 0, 0], fogColor: [0.0, 0.0, 0.0], fog: [1.5, 14, 0.97] },
 };
 const PALETTE_FW = [[1.0, 0.3, 0.35], [1.0, 0.72, 0.2], [0.35, 0.85, 1.0], [1.0, 0.4, 0.9], [0.55, 1.0, 0.45], [1.0, 0.55, 0.15], [0.75, 0.6, 1.0], [1.0, 0.95, 0.75]];
-const ZOMBIE_WP = [[-19, 33.5], [-8.5, 33.5], [5.5, 33.2], [8.4, 27.5], [7.2, 16.6], [7.6, 10.6], [-4.5, 8.4], [-8.6, 11], [-8.2, 20.5], [-19, 22.5], [-21, 28]];
+const ZOMBIE_WP = [[-19, 33.5], [-8.5, 33.8], [0, 32.6], [6.5, 32.6], [9.6, 28.6], [7.6, 22.6], [7.4, 15.6], [0.5, 12.0], [-5.0, 12.2], [-8.0, 19.0], [-16.5, 22.5], [-19.5, 27.0]];
 
 function floorYAt(x, z) {
   if (x > 2.05 && x < 5.98 && z > -5.05 && z < -4.0) return 0.95;
@@ -525,7 +525,8 @@ Game.onTriggerUp = function (hand) {
     if (dx * dx + dz * dz < 0.55 * 0.55 && hp[1] > 0.72 && hp[1] < 1.5) {
       o.pos = [B[0], 0.993, B[2]]; o.yaw = 0; o.model = M4.mul(M4.translation(B[0], 0.993, B[2]), M4.rotY(0)); Game.kettle.onStove = true;
       // an emptied kettle set back on the stove has been refilled from the water jug
-      if (Game.kettle.water < 0.06) { Game.kettle.water = 1; Game.kettle.boil = 0; }
+      // setting the kettle back on the stove tops it up from the jug (cold water brings the boil down a bit)
+      if (Game.kettle.water < 0.995) { Game.kettle.water = 1; Game.kettle.boil = Math.min(Game.kettle.boil, 0.5); }
       Game.sfx.clunk(); return;
     }
     dropToFloor(o, hand); Game.kettle.onStove = false; Game.sfx.drop(); return;
@@ -596,7 +597,7 @@ function zombieLOS(ax, az, bx, bz) {
 function updateZombie(dt, ctx) {
   const Z = Game.zombie, p = ctx.rigPos;
   if (!Z.pos) { Z.pos = [L.zombieSpawn[0], 0, L.zombieSpawn[2]]; Z.wp = 0; }
-  if (Z.lastX === undefined) { Z.lastX = Z.pos[0]; Z.lastZ = Z.pos[2]; Z.stuckT = 0; Z.side = 1; }
+  if (Z.lastX === undefined) { Z.lastX = Z.pos[0]; Z.lastZ = Z.pos[2]; Z.stuckT = 0; Z.side = 1; Z.sideDir = 0; Z.sideTried = false; }
   Z.t += dt;
   const zone = Game.zone;
   const outside = zone === 'outdoor' || zone === 'cave';
@@ -620,11 +621,19 @@ function updateZombie(dt, ctx) {
   const moved = Math.hypot(Z.pos[0] - Z.lastX, Z.pos[2] - Z.lastZ);
   if (moved < speed * dt * 0.3) Z.stuckT += dt; else Z.stuckT = Math.max(0, Z.stuckT - dt * 1.5);
   Z.lastX = Z.pos[0]; Z.lastZ = Z.pos[2];
-  if (Z.stuckT > 0.6) {
-    if (chasing) slideMove(Z.pos, (-dz / dl) * Z.side * speed * dt * 2.5, (dx / dl) * Z.side * speed * dt * 2.5, 0.36, false);
-    else Z.wp = ((Z.wp || 0) + 1) % ZOMBIE_WP.length;
-    Z.side = -Z.side; Z.stuckT = 0.15; Z.lastX = Z.pos[0]; Z.lastZ = Z.pos[2];
-  }
+  if (Z.stuckT > 0.45) {
+    // push sideways in ONE consistent direction for a while instead of twitching back and forth
+    if (!Z.sideDir) { Z.sideDir = Z.side || 1; Z.sideT = 1.1; }
+    slideMove(Z.pos, (-dz / dl) * Z.sideDir * speed * dt * 2.4, (dx / dl) * Z.sideDir * speed * dt * 2.4, 0.36, false);
+    Z.sideT -= dt;
+    if (Z.sideT <= 0) {
+      // still blocked after a full side-step: try the other side once, and skip patrol waypoints as a last resort
+      if (!Z.sideTried) { Z.sideTried = true; Z.sideDir = -Z.sideDir; Z.sideT = 1.1; }
+      else { Z.sideTried = false; Z.sideDir = 0; if (!chasing) Z.wp = ((Z.wp || 0) + 1) % ZOMBIE_WP.length; }
+      Z.stuckT = 0.1;
+    }
+    Z.lastX = Z.pos[0]; Z.lastZ = Z.pos[2];
+  } else { Z.sideDir = 0; Z.sideTried = false; }
   Z.bob = Math.abs(Math.sin(Z.t * 3.4)) * 0.07;
   Z.sway = Math.sin(Z.t * 1.7) * 0.13;
   Z.lean = 0.2 + Math.sin(Z.t * 2.3) * 0.05;
@@ -740,9 +749,10 @@ function updateLights() {
     const b = bs[i], k = clamp(1 - b.t / b.life, 0, 1), inten = 3.2 * b.power * (0.25 + k * k * 2.2) * (b.t < 0.06 ? 1.6 : 1);
     add(b.p, [b.col[0] * inten, b.col[1] * inten, b.col[2] * inten], 42, 80);
   }
-  // shader has 12 light slots: keep the most relevant ones
-  Lc.sort((a, b) => (b.bias - b.d * 0.35) - (a.bias - a.d * 0.35));
-  Game.lightsOut = Lc.slice(0, 12);
+  // keep only lights that can matter here, then the 10 most relevant (shader handles up to 12)
+  const keep = Lc.filter(l => l.bias >= 6 || l.d < 34);
+  keep.sort((a, b) => (b.bias - b.d * 0.35) - (a.bias - a.d * 0.35));
+  Game.lightsOut = keep.slice(0, 10);
 }
 
 // ---------- stories ----------

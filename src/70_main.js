@@ -31,17 +31,12 @@ function boot() {
   App.ui = { startEl, vrbtn, hint, dot };
   startEl.addEventListener('click', () => {
     if (App.started) return;
-    App.started = true; startEl.classList.add('hide');
-    startAudio();
-    dot.style.display = 'block';
-    hint.textContent = 'WASD move · SHIFT sprint · MOUSE look · HOLD CLICK/E grab · Q left hand · SPACE raise to sip';
-    hint.classList.remove('fade');
-    App.hintTimer = setTimeout(() => hint.classList.add('fade'), 11000);
-    canvas.requestPointerLock && canvas.requestPointerLock();
+    beginPlay();
+    lockPointer(canvas);
   });
   canvas.addEventListener('click', () => {
     if (!App.started || App.xr.active) return;
-    if (document.pointerLockElement !== canvas && canvas.requestPointerLock) { try { canvas.requestPointerLock(); } catch (e) { } }
+    if (document.pointerLockElement !== canvas) lockPointer(canvas);
   });
   document.addEventListener('pointerlockchange', () => { App.locked = document.pointerLockElement === canvas; });
   document.addEventListener('mousemove', (e) => {
@@ -53,7 +48,12 @@ function boot() {
   document.addEventListener('mousedown', (e) => {
     if (!App.started || App.xr.active || e.target !== canvas) return;
     if (App.locked) App.mouseDown = true;
-    else { App.dragging = true; canvas.requestPointerLock && canvas.requestPointerLock(); }
+    else { App.dragging = true; lockPointer(canvas); }
+  });
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    showError('the graphics context was lost. Reloading the lodge...');
+    setTimeout(() => location.reload(), 800);
   });
   document.addEventListener('mouseup', () => { App.mouseDown = false; App.dragging = false; });
   window.addEventListener('keydown', (e) => {
@@ -84,11 +84,26 @@ function buildWorldMeshes(renderer) {
   App.meshes = m;
   App.signSprites = World.signs.map(s => ({ sign: s, model: M4.mul(M4.mul(M4.translation(s.pos[0], s.pos[1], s.pos[2]), M4.rotY(s.yaw)), M4.scaling(s.w, s.h, 1)) }));
 }
+function lockPointer(c) {
+  try { const p = c.requestPointerLock && c.requestPointerLock(); if (p && p.catch) p.catch(() => { }); } catch (e) { }
+}
+function beginPlay() {
+  if (App.started) return;
+  App.started = true;
+  App.ui.startEl.classList.add('hide');
+  try { startAudio(); } catch (e) { console.warn('audio init failed', e); }
+  App.ui.dot.style.display = 'block';
+  App.ui.hint.textContent = 'WASD move · SHIFT sprint · MOUSE look · HOLD CLICK/E grab · Q left hand · SPACE raise to sip';
+  App.ui.hint.style.display = ''; App.ui.hint.classList.remove('fade');
+  clearTimeout(App.hintTimer); App.hintTimer = setTimeout(() => App.ui.hint.classList.add('fade'), 11000);
+}
 function startAudio() {
   const sfx = App.sfx;
-  sfx.init();
-  if (!sfx.musicLoaded) { sfx.musicLoaded = true; sfx.loadMusic(RAVE_AUDIO_SRC); }
-  if (sfx.ctx && sfx.ctx.state === 'suspended') sfx.ctx.resume();
+  try {
+    sfx.init();
+    if (!sfx.musicLoaded) { sfx.musicLoaded = true; sfx.loadMusic(RAVE_AUDIO_SRC); }
+    if (sfx.ctx && sfx.ctx.state === 'suspended') { const p = sfx.ctx.resume(); if (p && p.catch) p.catch(() => { }); }
+  } catch (e) { console.warn('audio unavailable', e); }
 }
 
 // ---------- desktop play ----------
@@ -174,28 +189,30 @@ async function setupXR(btn) {
   try {
     const ok = await navigator.xr.isSessionSupported('immersive-vr');
     if (!ok) return;
-    btn.style.display = 'block';
+    btn.style.display = 'block'; xr.supported = true;
     btn.addEventListener('click', enterVR);
   } catch (e) { /* no XR */ }
 }
 async function enterVR() {
   const xr = App.xr;
-  if (xr.active) return;
+  if (xr.active || xr.pending) return;
+  xr.pending = true;
+  beginPlay();
   startAudio();
+  let session = null, layer = null, refSpace = null, yOff = 0;
   try {
-    const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking'] });
+    session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking'] });
     const gl = App.renderer.gl;
     await gl.makeXRCompatible();
-    const layer = new XRWebGLLayer(session, gl, { antialias: true, framebufferScaleFactor: 1.0 });
+    layer = new XRWebGLLayer(session, gl, { antialias: true, framebufferScaleFactor: 1.0 });
     session.updateRenderState({ baseLayer: layer });
-    let refSpace = null, yOff = 0;
     try { refSpace = await session.requestReferenceSpace('local-floor'); } catch (e) { refSpace = await session.requestReferenceSpace('local'); yOff = 1.66; }
-    xr.session = session; xr.layer = layer; xr.refSpace = refSpace; xr.yOff = yOff; xr.active = true; xr.last = 0; xr.turnCd = 0;
+    xr.session = session; xr.layer = layer; xr.refSpace = refSpace; xr.yOff = yOff; xr.active = true; xr.last = 0; xr.turnCd = 0; xr.turnLatch = false; xr.pending = false;
     // put down anything held on desktop before handing control to the controllers
     Game.releaseHands(false);
-    for (const h of App.hands) { h.active = false; h.prevGrab = false; h.grabInput = false; h.stickX = 0; h.stickY = 0; h.raise = 0; }
+    for (const h of App.hands) { h.active = false; h.prevGrab = false; h.grabInput = false; h.stickX = 0; h.stickY = 0; h.raise = 0; h._seen = false; h.grace = 0; }
     App.mouseDown = false; App.dragging = false; App.keys = {};
-    if (document.pointerLockElement) document.exitPointerLock();
+    if (document.exitPointerLock && document.pointerLockElement) document.exitPointerLock();
     App.ui.startEl.classList.add('hide');
     App.ui.dot.style.display = 'none'; App.ui.hint.style.display = 'none'; App.ui.vrbtn.style.display = 'none';
     session.addEventListener('selectstart', (e) => { if (e.inputSource) e.inputSource._embSelect = true; });
@@ -203,9 +220,9 @@ async function enterVR() {
     session.addEventListener('end', () => {
       xr.active = false; xr.session = null; xr.layer = null; xr.refSpace = null;
       Game.releaseHands(false);
-      for (const h of App.hands) { h.active = false; h.prevGrab = false; h.grabInput = false; h.stickX = 0; h.stickY = 0; h.hover = null; }
+      for (const h of App.hands) { h.active = false; h.prevGrab = false; h.grabInput = false; h.stickX = 0; h.stickY = 0; h.hover = null; h._seen = false; h.grace = 0; }
       App.lastDesktopT = performance.now();
-      App.ui.vrbtn.style.display = 'block';
+      App.ui.vrbtn.textContent = 'Enter VR'; App.ui.vrbtn.style.display = 'block';
       App.ui.dot.style.display = 'block'; App.ui.hint.style.display = '';
       if (gl.bindFramebuffer) gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       resizeCanvas();
@@ -213,7 +230,9 @@ async function enterVR() {
     session.addEventListener('inputsourceschange', () => { xr.last = 0; });
     session.requestAnimationFrame(onXRFrame);
   } catch (e) {
+    xr.pending = false;
     console.warn('XR session failed', e);
+    if (session) { try { await session.end(); } catch (e2) { } }
     App.ui.vrbtn.textContent = 'VR unavailable';
   }
 }
@@ -239,8 +258,7 @@ function stepXR(frame, pose, dt) {
   const rigM = rigMatrix();
   const vw = M4.mul(rigM, pose.transform.matrix);
   const head = M4.pos(vw), headFwd = V.norm(M4.dir(vw, [0, 0, -1])), headRight = V.norm(M4.dir(vw, [1, 0, 0])), headUp = V.norm(M4.dir(vw, [0, 1, 0]));
-  for (const h of hands) h.active = false;
-  let anyLeft = false;
+  for (const h of hands) h._seen = false;
   const sources = xr.session.inputSources || [];
   for (const src of sources) {
     if (!src.targetRaySpace) continue;
@@ -250,7 +268,7 @@ function stepXR(frame, pose, dt) {
     if (!tp) continue;
     let slot = src.handedness === 'left' ? 0 : src.handedness === 'right' ? 1 : (hands[0].active ? 1 : 0);
     const h = hands[slot];
-    h.active = true; h.xr = true; h.yaw = rig.yaw;
+    h.active = true; h.xr = true; h.yaw = rig.yaw; h._seen = true; h.grace = 0;
     const rayM = M4.mul(rigM, tp.transform.matrix);
     h.rayO = M4.pos(rayM); h.rayD = V.norm(M4.dir(rayM, [0, 0, -1]));
     if (gp) { h.mat = M4.mul(rigM, gp.transform.matrix); h.pos = M4.pos(h.mat); }
@@ -268,16 +286,29 @@ function stepXR(frame, pose, dt) {
     // sources without a gamepad (hand tracking, simple pointers) use session select events
     if (!pad) grab = !!src._embSelect;
     h.grabInput = grab && alive; h.stickX = sx; h.stickY = sy;
-    if (slot === 0) anyLeft = true;
   }
+  const anyLeft = hands[0].active;
   for (const h of hands) {
-    if (!h.active) { if (h.held) Game.onTriggerUp(h); h.prevGrab = false; h.grabInput = false; h.stickX = 0; h.stickY = 0; h.hover = { obj: null, t: 4.3 }; continue; }
+    if (!h._seen) {
+      // brief pose dropouts (occlusion / tracking glitch) hold the last good pose; only a real loss drops the item
+      if (h.active) {
+        h.grace = (h.grace || 0) + dt;
+        if (h.grace > 0.22) { if (h.held) Game.onTriggerUp(h); h.active = false; h.grace = 0; h._stale = false; }
+        else h._stale = true;
+      }
+      if (!h.active) { h.prevGrab = false; h.grabInput = false; h.stickX = 0; h.stickY = 0; h.hover = { obj: null, t: 4.3 }; continue; }
+    } else { h.grace = 0; h._stale = false; }
+    if (h._stale) {
+      h.grabInput = h.prevGrab; h.stickX = 0; h.stickY = 0;
+      h.hover = alive ? Game.pick(h) : { obj: null, t: 4.3 };
+      continue;
+    }
     if (h.grabInput && !h.prevGrab) { if (alive) Game.onTriggerDown(h); }
     else if (!h.grabInput && h.prevGrab) { if (h.held) Game.onTriggerUp(h); h.prevGrab = false; h.grabInput = false; }
     h.prevGrab = h.grabInput;
     h.hover = alive ? Game.pick(h) : { obj: null, t: 4.3 };
   }
-  // movement
+  // movement: left stick walks, right stick snap-turns (single right-handed controller walks with its stick)
   let mx = 0, my = 0, tx = 0;
   if (hands[0].active) { mx = hands[0].stickX; my = hands[0].stickY; }
   if (hands[1].active) { if (anyLeft) tx = hands[1].stickX; else { mx = hands[1].stickX; my = hands[1].stickY; } }
@@ -291,18 +322,21 @@ function stepXR(frame, pose, dt) {
     slideMove(rig.pos, dx, dzm, 0.28);
   }
   rig.pos[1] = damp(rig.pos[1], floorYAt(rig.pos[0], rig.pos[2]), 10, dt);
-  // snap turn about the head
+  // snap turn about the head (latched: stick must return to centre before the next snap)
   xr.turnCd -= dt;
-  if (alive && tx && xr.turnCd <= 0) {
+  if (Math.abs(tx) < 0.3) xr.turnLatch = false;
+  if (alive && tx && !xr.turnLatch && xr.turnCd <= 0) {
     const delta = tx > 0 ? -PI / 4 : PI / 4;
     const dx = head[0] - rig.pos[0], dzz = head[2] - rig.pos[2];
     const c = Math.cos(delta), s = Math.sin(delta);
     const nx = c * dx + s * dzz, nz = -s * dx + c * dzz;
     const oldYaw = rig.yaw, ox = rig.pos[0], oz = rig.pos[2];
     rig.yaw += delta; rig.pos[0] = head[0] - nx; rig.pos[2] = head[2] - nz;
+    clampToWorld(rig.pos);
     // rotating the play-space origin can push it into a collider: cancel the snap rather than teleport
     if (collideHits(rig.pos[0], rig.pos[2], 0.25)) { rig.yaw = oldYaw; rig.pos[0] = ox; rig.pos[2] = oz; }
-    xr.turnCd = 0.32;
+    else xr.turnLatch = true;
+    xr.turnCd = 0.2;
   }
   const ctx = { rigPos: rig.pos, rigYaw: rig.yaw, headPos: head, headFwd, headRight, headUp, time: performance.now() / 1000 };
   Game.viewCtx = ctx;

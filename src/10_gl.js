@@ -111,6 +111,7 @@ void main(){
   outColor = vec4(uColor.rgb * uColor.a * v, uColor.a * v);
 }`;
 
+const PARTICLE_CAP = 4200; // shared instance buffer capacity (see ParticlePool cap in 60_entities)
 class Renderer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -137,7 +138,8 @@ class Renderer {
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     this.partInstBuf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.partInstBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, 8 * 512 * 8, gl.DYNAMIC_DRAW);
+    // 4200 instances x 8 floats x 4 bytes: must cover ParticlePool(cap 4200) and SnowField(1500)
+    gl.bufferData(gl.ARRAY_BUFFER, PARTICLE_CAP * 32, gl.DYNAMIC_DRAW);
     gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 32, 0); gl.vertexAttribDivisor(1, 1);
     gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 32, 16); gl.vertexAttribDivisor(2, 1);
     const inst = this.partInstBuf;

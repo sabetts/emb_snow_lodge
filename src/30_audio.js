@@ -65,7 +65,7 @@ class Sfx {
   _burst(dur, type, f0, f1, q, gain, when, attack) {
     const ctx = this.ctx; if (!ctx) return;
     const t = (when || 0) + ctx.currentTime;
-    const src = ctx.createBufferSource(); src.buffer = this.noiseBuf;
+    const src = ctx.createBufferSource(); src.buffer = this.noiseBuf; src.loop = true;
     src.playbackRate.value = 0.6 + Math.random() * 0.8;
     const f = ctx.createBiquadFilter(); f.type = type; f.Q.value = q || 0.8;
     f.frequency.setValueAtTime(Math.max(20, f0), t);
