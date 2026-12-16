@@ -742,7 +742,16 @@ class Sfx {
       src.connect(f); f.connect(g); g.connect(this.master); src.start();
       return { src, f, g };
     };
-    this.wind = mkLoop('bandpass', 420, 0.9, 0);
+    // wind: broad low body + soft drifting air band (a muffled gust, not a narrow hissy band)
+    const wsrc = ctx.createBufferSource(); wsrc.buffer = buf; wsrc.loop = true;
+    const wbody = ctx.createBiquadFilter(); wbody.type = 'lowpass'; wbody.frequency.value = 240; wbody.Q.value = 0.5;
+    const wair = ctx.createBiquadFilter(); wair.type = 'bandpass'; wair.frequency.value = 560; wair.Q.value = 0.55;
+    const wbg = ctx.createGain(); wbg.gain.value = 0; wbg.connect(this.master);
+    const wag = ctx.createGain(); wag.gain.value = 0; wag.connect(this.master);
+    wsrc.connect(wbody); wbody.connect(wbg);
+    wsrc.connect(wair); wair.connect(wag);
+    wsrc.start();
+    this.wind = { src: wsrc, bodyF: wbody, airF: wair, bodyG: wbg, airG: wag };
     this.pour = mkLoop('highpass', 1700, 0.7, 0);
     this.brew = mkLoop('lowpass', 170, 0.8, 0);
     this.steamN = mkLoop('bandpass', 3400, 0.6, 0);
@@ -847,13 +856,16 @@ class Sfx {
     if (!this.ready) return;
     const ctx = this.ctx, now = ctx.currentTime, st = this.state;
     this.t += dt;
-    // wind: slow gusting
+    // wind: slow gusting, low body + drifting air band
     this.gustT -= dt;
     if (this.gustT <= 0) { this.gustT = rand(2.5, 7); this.gustTarget = rand(0.15, 1); }
     this.gust = damp(this.gust, this.gustTarget || 0.3, 1.2, dt);
-    const wl = st.wind * (0.35 + 0.65 * this.gust);
-    this.wind.g.gain.setTargetAtTime(wl * 0.34, now, 0.25);
-    this.wind.f.frequency.setTargetAtTime(300 + 380 * this.gust + 120 * Math.sin(this.t * 0.7), now, 0.4);
+    const gs = this.gust, wv = st.wind;
+    const bodyA = wv * (0.3 + 0.7 * gs), airA = wv * (0.12 + 0.88 * gs);
+    this.wind.bodyG.gain.setTargetAtTime(bodyA * 0.055, now, 0.3);
+    this.wind.airG.gain.setTargetAtTime(airA * 0.03, now, 0.4);
+    this.wind.bodyF.frequency.setTargetAtTime(140 + 260 * gs + 35 * Math.sin(this.t * 0.6), now, 0.45);
+    this.wind.airF.frequency.setTargetAtTime(430 + 520 * gs + 90 * Math.sin(this.t * 0.53 + 1.7), now, 0.5);
     // rave music gain/lowpass
     const inside = st.raveIn, far = st.raveFar;
     const mg = Math.max(inside, far);
