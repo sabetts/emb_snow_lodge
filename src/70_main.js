@@ -59,7 +59,7 @@ function boot() {
   window.addEventListener('keydown', (e) => {
     if (!App.started) return;
     App.keys[e.code] = true;
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) { e.preventDefault(); if (e.code === 'Space') App.keys.Space = true; }
   });
   window.addEventListener('keyup', (e) => { App.keys[e.code] = false; });
   window.addEventListener('blur', () => { App.keys = {}; App.mouseDown = false; App.dragging = false; });
@@ -119,18 +119,27 @@ function stepDesktop(dt) {
   rig.pos[1] = damp(rig.pos[1], floorYAt(rig.pos[0], rig.pos[2]), 11, dt);
   const eye = [rig.pos[0], rig.pos[1] + 1.66, rig.pos[2]];
   App.view = { eye, fwd, right, up };
-  // desktop hand (right)
-  const h = hands[1]; h.active = true; h.xr = false; h.yaw = rig.yaw;
-  h.rayO = eye; h.rayD = fwd;
-  h.pos = [eye[0] + fwd[0] * 0.5 + right[0] * 0.27 - up[0] * 0.22, eye[1] + fwd[1] * 0.5 + right[1] * 0.27 - up[1] * 0.22, eye[2] + fwd[2] * 0.5 + right[2] * 0.27 - up[2] * 0.22];
-  h.mat = M4.basis(right[0], right[1], right[2], up[0], up[1], up[2], -fwd[0], -fwd[1], -fwd[2], h.pos[0], h.pos[1], h.pos[2]);
-  h.right = right; h.up = up;
-  hands[0].active = false;
-  const grab = (App.mouseDown || K.KeyE || K.KeyF) && alive;
-  if (grab && !h.prevGrab) Game.onTriggerDown(h);
-  else if (!grab && h.prevGrab) Game.onTriggerUp(h);
-  h.prevGrab = grab;
-  h.hover = alive ? Game.pick(h) : { obj: null, t: 4.3 };
+  // desktop hands: right = click / E / F, left = Q; hold SPACE to raise what you're carrying to your face
+  for (let hi = 0; hi < 2; hi++) {
+    const h = hands[hi]; h.active = true; h.xr = false; h.yaw = rig.yaw;
+    h.rayO = eye; h.rayD = fwd;
+    const raise = K.Space ? 1 : 0;
+    h.raise = damp(h.raise || 0, raise, 14, dt);
+    const rp = h.raise, side = hi === 0 ? -1 : 1;
+    // carried items ride near the crosshair so placing/aiming is intuitive on desktop
+    const ro = h.held ? side * 0.06 : side * 0.27, rf = h.held ? 0.48 : 0.5, ru = 0.2;
+    const hx = lerp(eye[0] + fwd[0] * rf + right[0] * ro - up[0] * ru, eye[0] + fwd[0] * 0.10 - up[0] * 0.16, rp);
+    const hy = lerp(eye[1] + fwd[1] * rf + right[1] * ro - up[1] * ru, eye[1] + fwd[1] * 0.10 - up[1] * 0.16, rp);
+    const hz = lerp(eye[2] + fwd[2] * rf + right[2] * ro - up[2] * ru, eye[2] + fwd[2] * 0.10 - up[2] * 0.16, rp);
+    h.pos = [hx, hy, hz];
+    h.mat = M4.basis(right[0], right[1], right[2], up[0], up[1], up[2], -fwd[0], -fwd[1], -fwd[2], h.pos[0], h.pos[1], h.pos[2]);
+    h.right = right; h.up = up;
+    const grab = alive && (hi === 1 ? (App.mouseDown || K.KeyE || K.KeyF) : K.KeyQ);
+    if (grab && !h.prevGrab) Game.onTriggerDown(h);
+    else if (!grab && h.prevGrab) Game.onTriggerUp(h);
+    h.prevGrab = grab;
+    h.hover = alive ? Game.pick(h) : { obj: null, t: 4.3 };
+  }
   const ctx = { rigPos: rig.pos, rigYaw: rig.yaw, headPos: eye, headFwd: fwd, headRight: right, headUp: up, time: performance.now() / 1000 };
   Game.viewCtx = ctx;
   Game.update(dt, ctx);
@@ -413,17 +422,20 @@ function renderEye(viewProj, eye, camRight, camUp, camFwd) {
   for (const tl of World.tellers) {
     if (tl.alphaDraw > 0.02 && tl.tex) R.drawSprite(tl.tex, tl.model, tl.alphaDraw);
   }
-  const D = Game.death;
-  if (D.state === 'dying' && D.t > 0.3 && D.tex) {
-    const a = smoothstep(0.3, 0.55, D.t) * (1 - smoothstep(1.55, 1.85, D.t));
-    const w = 2.1, h = w * 300 / 1024;
-    const m = M4.basis(D.right[0] * w, D.right[1] * w, D.right[2] * w, D.up[0] * h, D.up[1] * h, D.up[2] * h, -D.fwd[0], -D.fwd[1], -D.fwd[2], D.pos[0], D.pos[1], D.pos[2]);
-    R.drawSprite(D.tex, m, a);
-  }
   // particles
   R.use(R.part); R.set('uViewProj', viewProj); R.set('uCamRight', camRight); R.set('uCamUp', camUp);
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); Game.snow.render(R.part);
   gl.blendFunc(gl.ONE, gl.ONE); Game.glow.render(R.part, gl);
+  // death caption: always on top of the world, beneath the fade
+  const D = Game.death;
+  gl.disable(gl.DEPTH_TEST); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  if (D.state === 'dying' && D.t > 0.3 && D.tex) {
+    const a = smoothstep(0.3, 0.55, D.t) * (1 - smoothstep(1.55, 1.85, D.t));
+    const w = 2.1, h = w * 300 / 1024;
+    const m = M4.basis(D.right[0] * w, D.right[1] * w, D.right[2] * w, D.up[0] * h, D.up[1] * h, D.up[2] * h, -D.fwd[0], -D.fwd[1], -D.fwd[2], D.pos[0], D.pos[1], D.pos[2]);
+    R.use(R.sprite); R.set('uViewProj', viewProj);
+    R.drawSprite(D.tex, m, a);
+  }
   // overlay fades
   gl.disable(gl.DEPTH_TEST); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   R.use(R.fade);

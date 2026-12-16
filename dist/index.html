@@ -878,8 +878,8 @@ const L = {
   spawn: [0, 0, 3.2], spawnYaw: 0,
   fire: [0, 0.62, -4.5],
   burner: [3.3, 0.995, -4.5],
-  filterSlot: [5.4, 0.95, -2.3],
-  cupStart: [5.4, 0.95, -1.5],
+  filterSlot: [5.18, 0.95, -2.35],
+  cupStart: [5.2, 0.95, -1.45],
   kettleStart: [4.6, 0.95, -4.5],
   hotTub: [-11, 0, 15],
   woodShed: [11, 0, 13],
@@ -1332,7 +1332,7 @@ function buildKitchen(g, glow, warmGlow) {
   // kettle start marker ring (subtle)
   glow.push(); glow.translate(4.6, 0.955, -4.5); glow.torus(0.15, 0.012, 14, 4, [0.5, 0.38, 0.22]); glow.pop();
   // filter stand: tripod ring + cone filter + grounds
-  const fx = 5.4, fz = -2.3, fy = 0.95;
+  const fx = L.filterSlot[0], fz = L.filterSlot[2], fy = 0.95;
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * TAU + 0.5;
     g.tube([fx + Math.cos(a) * 0.19, fy, fz + Math.sin(a) * 0.19], [fx + Math.cos(a) * 0.13, fy + 0.36, fz + Math.sin(a) * 0.13], 0.012, PAL.steel, 5);
@@ -1345,7 +1345,7 @@ function buildKitchen(g, glow, warmGlow) {
   // slot ring for cup placement
   glow.push(); glow.translate(fx, fy + 0.006, fz); glow.torus(0.075, 0.01, 14, 4, [0.55, 0.42, 0.26]); glow.pop();
   // cup start ring
-  glow.push(); glow.translate(5.4, 0.956, -1.5); glow.torus(0.075, 0.01, 14, 4, [0.55, 0.42, 0.26]); glow.pop();
+  glow.push(); glow.translate(L.cupStart[0], 0.956, L.cupStart[2]); glow.torus(0.075, 0.01, 14, 4, [0.55, 0.42, 0.26]); glow.pop();
   // shelves & jars on wall above counter
   g.push(); g.translate(4.6, 2.25, -4.9); g.box(2.2, 0.07, 0.34, PAL.woodDark, { top: PAL.woodLight }); g.pop();
   const jars = [[3.7, 0.16, [0.72, 0.42, 0.16]], [4.05, 0.2, [0.25, 0.42, 0.2]], [4.45, 0.13, [0.8, 0.68, 0.4]], [4.85, 0.2, [0.5, 0.2, 0.15]], [5.3, 0.17, [0.8, 0.72, 0.42]]];
@@ -1360,7 +1360,7 @@ function buildKitchen(g, glow, warmGlow) {
   g.push(); g.translate(4.2, 2.62, -2.6); g.cone(0.3, 0.28, 12, [0.16, 0.1, 0.07], { capBot: false }); g.pop();
   glow.push(); glow.translate(4.2, 2.64, -2.6); glow.scale(1, 0.5, 1); glow.sphere(0.11, 8, 5, [1.0, 0.74, 0.36]); glow.pop();
   // collider: counters
-  colBox(2.1, 5.95, -5.0, -4.05); colBox(4.9, 5.95, -4.1, -1.25);
+  colBox(2.1, 5.95, -5.0, -4.05); colBox(4.98, 5.95, -4.1, -1.25);
 }
 
 function addArmchair(g, x, z, yaw, color, extra) {
@@ -2422,7 +2422,7 @@ function restModel(o) {
   o.model = m; objC(o);
 }
 function dropToFloor(o, hand) {
-  let x = clamp(hand.pos[0], -25.5, 25.5), z = clamp(hand.pos[2], -12.5, 50);
+  let x = clamp(o.pos[0], -25.5, 25.5), z = clamp(o.pos[2], -12.5, 50);
   if (!(x > -0.5 && x < 4.5)) z = Math.min(z, 36.5);
   if (collideHits(x, z, 0.12)) { x = hand.pos[0]; z = hand.pos[2]; }
   const fy = floorYAt(x, z);
@@ -2465,7 +2465,7 @@ function updateObjects(dt, ctx) {
       pouring = true;
       K.water = Math.max(0, K.water - dt / 3.4);
       const co = Game.cupObj;
-      if (co.underFilter && !co.held) { C.fill = Math.min(1, C.fill + dt / 3.4); cupFilling = true; }
+      if (C.underFilter && !co.held) { C.fill = Math.min(1, C.fill + dt / 3.4); cupFilling = true; }
       emitRate('pour', 46, dt, () => {
         const cc = cupFilling ? [0.5, 0.34, 0.2] : [0.72, 0.82, 0.95];
         Game.glow.spawn(spout[0] + rand(-0.012, 0.012), spout[1] - 0.01, spout[2] + rand(-0.012, 0.012), rand(-0.04, 0.04), -1.35, rand(-0.04, 0.04), 0.2, 0.02, 0.012, cc, 0.75, 3.2, 0.1);
@@ -2482,7 +2482,7 @@ function updateObjects(dt, ctx) {
   const co = Game.cupObj, cModel = co.model, rim = M4.point(cModel, CUP_RIM);
   C.sipCd = Math.max(0, C.sipCd - dt);
   const dxh = rim[0] - head[0], dyh = rim[1] - head[1], dzh = rim[2] - head[2];
-  const nearHead = co.held && C.fill > 0.001 && (dxh * dxh + dyh * dyh + dzh * dzh) < 0.3 * 0.3 && Game.death.state === 'alive';
+  const nearHead = co.held && C.fill > 0.001 && (dxh * dxh + dyh * dyh + dzh * dzh) < 0.36 * 0.36 && Game.death.state === 'alive';
   if (nearHead && C.sipCd <= 0) {
     C.sipT += dt;
     if (C.sipT >= 0.75) { C.sipT = 0; C.sipCd = 0.9; C.fill = Math.max(0, C.fill - 0.2); Game.sfx.slurp(); Game.warmFlash = 0.85; if (C.fill < 0.015) C.fill = 0; }
@@ -2547,7 +2547,7 @@ Game.onTriggerUp = function (hand) {
   const o = hand.held; if (!o) return;
   hand.held = null; o.held = null;
   if (Game.death.state !== 'alive') { dropToFloor(o, hand); if (o.kind === 'kettle') Game.kettle.onStove = false; if (o.kind === 'cup') Game.cup.underFilter = false; return; }
-  const hp = hand.pos;
+  const hp = o.pos;
   if (o.kind === 'log') {
     const fire = L.fire, dx = hp[0] - fire[0], dz = hp[2] - fire[2];
     if (dx * dx + dz * dz < 1.2 * 1.2 && hp[1] > 0.1 && hp[1] < 2.1) {
@@ -2561,22 +2561,22 @@ Game.onTriggerUp = function (hand) {
   }
   if (o.kind === 'kettle') {
     const B = L.burner, dx = hp[0] - B[0], dz = hp[2] - B[2];
-    if (dx * dx + dz * dz < 0.4 * 0.4 && hp[1] > 0.8 && hp[1] < 1.6) {
-      o.pos = [B[0], 0.993, B[2]]; o.yaw = 0; Game.kettle.onStove = true; Game.sfx.clunk(); return;
+    if (dx * dx + dz * dz < 0.55 * 0.55 && hp[1] > 0.72 && hp[1] < 1.5) {
+      o.pos = [B[0], 0.993, B[2]]; o.yaw = 0; o.model = M4.mul(M4.translation(B[0], 0.993, B[2]), M4.rotY(0)); Game.kettle.onStove = true; Game.sfx.clunk(); return;
     }
     dropToFloor(o, hand); Game.kettle.onStove = false; Game.sfx.drop(); return;
   }
   if (o.kind === 'cup') {
     const S = L.filterSlot, dx = hp[0] - S[0], dz = hp[2] - S[2];
-    if (dx * dx + dz * dz < 0.3 * 0.3 && hp[1] > 0.85 && hp[1] < 1.5) {
-      o.pos = [S[0], S[1], S[2]]; o.yaw = 0.5; Game.cup.underFilter = true; Game.sfx.clunk(); return;
+    if (dx * dx + dz * dz < 0.46 * 0.46 && hp[1] > 0.8 && hp[1] < 1.5) {
+      o.pos = [S[0], S[1], S[2]]; o.yaw = 0.5; o.model = M4.mul(M4.translation(S[0], S[1], S[2]), M4.rotY(0.5)); Game.cup.underFilter = true; Game.sfx.clunk(); return;
     }
     dropToFloor(o, hand); Game.cup.underFilter = false; Game.sfx.drop(); return;
   }
   if (o.kind === 'flash') { dropToFloor(o, hand); Game.flash.on = false; Game.sfx.drop(); return; }
   if (o.kind === 'gem') {
     const S = L.standTop, d = V.dist(hp, S);
-    if (d < 0.55 && !Game.gem.placed) {
+    if (d < 0.62 && !Game.gem.placed) {
       o.pos = [S[0], S[1] + 0.03, S[2]]; o.yaw = 0; o.enabled = false; o.model = M4.mul(M4.translation(o.pos[0], o.pos[1], o.pos[2]), M4.rotY(0));
       Game.gem.placed = 1; startFireworks(); return;
     }
@@ -2923,7 +2923,7 @@ function boot() {
   window.addEventListener('keydown', (e) => {
     if (!App.started) return;
     App.keys[e.code] = true;
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) { e.preventDefault(); if (e.code === 'Space') App.keys.Space = true; }
   });
   window.addEventListener('keyup', (e) => { App.keys[e.code] = false; });
   window.addEventListener('blur', () => { App.keys = {}; App.mouseDown = false; App.dragging = false; });
@@ -2983,18 +2983,27 @@ function stepDesktop(dt) {
   rig.pos[1] = damp(rig.pos[1], floorYAt(rig.pos[0], rig.pos[2]), 11, dt);
   const eye = [rig.pos[0], rig.pos[1] + 1.66, rig.pos[2]];
   App.view = { eye, fwd, right, up };
-  // desktop hand (right)
-  const h = hands[1]; h.active = true; h.xr = false; h.yaw = rig.yaw;
-  h.rayO = eye; h.rayD = fwd;
-  h.pos = [eye[0] + fwd[0] * 0.5 + right[0] * 0.27 - up[0] * 0.22, eye[1] + fwd[1] * 0.5 + right[1] * 0.27 - up[1] * 0.22, eye[2] + fwd[2] * 0.5 + right[2] * 0.27 - up[2] * 0.22];
-  h.mat = M4.basis(right[0], right[1], right[2], up[0], up[1], up[2], -fwd[0], -fwd[1], -fwd[2], h.pos[0], h.pos[1], h.pos[2]);
-  h.right = right; h.up = up;
-  hands[0].active = false;
-  const grab = (App.mouseDown || K.KeyE || K.KeyF) && alive;
-  if (grab && !h.prevGrab) Game.onTriggerDown(h);
-  else if (!grab && h.prevGrab) Game.onTriggerUp(h);
-  h.prevGrab = grab;
-  h.hover = alive ? Game.pick(h) : { obj: null, t: 4.3 };
+  // desktop hands: right = click / E / F, left = Q; hold SPACE to raise what you're carrying to your face
+  for (let hi = 0; hi < 2; hi++) {
+    const h = hands[hi]; h.active = true; h.xr = false; h.yaw = rig.yaw;
+    h.rayO = eye; h.rayD = fwd;
+    const raise = K.Space ? 1 : 0;
+    h.raise = damp(h.raise || 0, raise, 14, dt);
+    const rp = h.raise, side = hi === 0 ? -1 : 1;
+    // carried items ride near the crosshair so placing/aiming is intuitive on desktop
+    const ro = h.held ? side * 0.06 : side * 0.27, rf = h.held ? 0.48 : 0.5, ru = 0.2;
+    const hx = lerp(eye[0] + fwd[0] * rf + right[0] * ro - up[0] * ru, eye[0] + fwd[0] * 0.10 - up[0] * 0.16, rp);
+    const hy = lerp(eye[1] + fwd[1] * rf + right[1] * ro - up[1] * ru, eye[1] + fwd[1] * 0.10 - up[1] * 0.16, rp);
+    const hz = lerp(eye[2] + fwd[2] * rf + right[2] * ro - up[2] * ru, eye[2] + fwd[2] * 0.10 - up[2] * 0.16, rp);
+    h.pos = [hx, hy, hz];
+    h.mat = M4.basis(right[0], right[1], right[2], up[0], up[1], up[2], -fwd[0], -fwd[1], -fwd[2], h.pos[0], h.pos[1], h.pos[2]);
+    h.right = right; h.up = up;
+    const grab = alive && (hi === 1 ? (App.mouseDown || K.KeyE || K.KeyF) : K.KeyQ);
+    if (grab && !h.prevGrab) Game.onTriggerDown(h);
+    else if (!grab && h.prevGrab) Game.onTriggerUp(h);
+    h.prevGrab = grab;
+    h.hover = alive ? Game.pick(h) : { obj: null, t: 4.3 };
+  }
   const ctx = { rigPos: rig.pos, rigYaw: rig.yaw, headPos: eye, headFwd: fwd, headRight: right, headUp: up, time: performance.now() / 1000 };
   Game.viewCtx = ctx;
   Game.update(dt, ctx);
@@ -3277,17 +3286,20 @@ function renderEye(viewProj, eye, camRight, camUp, camFwd) {
   for (const tl of World.tellers) {
     if (tl.alphaDraw > 0.02 && tl.tex) R.drawSprite(tl.tex, tl.model, tl.alphaDraw);
   }
-  const D = Game.death;
-  if (D.state === 'dying' && D.t > 0.3 && D.tex) {
-    const a = smoothstep(0.3, 0.55, D.t) * (1 - smoothstep(1.55, 1.85, D.t));
-    const w = 2.1, h = w * 300 / 1024;
-    const m = M4.basis(D.right[0] * w, D.right[1] * w, D.right[2] * w, D.up[0] * h, D.up[1] * h, D.up[2] * h, -D.fwd[0], -D.fwd[1], -D.fwd[2], D.pos[0], D.pos[1], D.pos[2]);
-    R.drawSprite(D.tex, m, a);
-  }
   // particles
   R.use(R.part); R.set('uViewProj', viewProj); R.set('uCamRight', camRight); R.set('uCamUp', camUp);
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); Game.snow.render(R.part);
   gl.blendFunc(gl.ONE, gl.ONE); Game.glow.render(R.part, gl);
+  // death caption: always on top of the world, beneath the fade
+  const D = Game.death;
+  gl.disable(gl.DEPTH_TEST); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  if (D.state === 'dying' && D.t > 0.3 && D.tex) {
+    const a = smoothstep(0.3, 0.55, D.t) * (1 - smoothstep(1.55, 1.85, D.t));
+    const w = 2.1, h = w * 300 / 1024;
+    const m = M4.basis(D.right[0] * w, D.right[1] * w, D.right[2] * w, D.up[0] * h, D.up[1] * h, D.up[2] * h, -D.fwd[0], -D.fwd[1], -D.fwd[2], D.pos[0], D.pos[1], D.pos[2]);
+    R.use(R.sprite); R.set('uViewProj', viewProj);
+    R.drawSprite(D.tex, m, a);
+  }
   // overlay fades
   gl.disable(gl.DEPTH_TEST); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   R.use(R.fade);

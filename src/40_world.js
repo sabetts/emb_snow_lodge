@@ -3,8 +3,8 @@ const L = {
   spawn: [0, 0, 3.2], spawnYaw: 0,
   fire: [0, 0.62, -4.5],
   burner: [3.3, 0.995, -4.5],
-  filterSlot: [5.4, 0.95, -2.3],
-  cupStart: [5.4, 0.95, -1.5],
+  filterSlot: [5.18, 0.95, -2.35],
+  cupStart: [5.2, 0.95, -1.45],
   kettleStart: [4.6, 0.95, -4.5],
   hotTub: [-11, 0, 15],
   woodShed: [11, 0, 13],
@@ -457,7 +457,7 @@ function buildKitchen(g, glow, warmGlow) {
   // kettle start marker ring (subtle)
   glow.push(); glow.translate(4.6, 0.955, -4.5); glow.torus(0.15, 0.012, 14, 4, [0.5, 0.38, 0.22]); glow.pop();
   // filter stand: tripod ring + cone filter + grounds
-  const fx = 5.4, fz = -2.3, fy = 0.95;
+  const fx = L.filterSlot[0], fz = L.filterSlot[2], fy = 0.95;
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * TAU + 0.5;
     g.tube([fx + Math.cos(a) * 0.19, fy, fz + Math.sin(a) * 0.19], [fx + Math.cos(a) * 0.13, fy + 0.36, fz + Math.sin(a) * 0.13], 0.012, PAL.steel, 5);
@@ -470,7 +470,7 @@ function buildKitchen(g, glow, warmGlow) {
   // slot ring for cup placement
   glow.push(); glow.translate(fx, fy + 0.006, fz); glow.torus(0.075, 0.01, 14, 4, [0.55, 0.42, 0.26]); glow.pop();
   // cup start ring
-  glow.push(); glow.translate(5.4, 0.956, -1.5); glow.torus(0.075, 0.01, 14, 4, [0.55, 0.42, 0.26]); glow.pop();
+  glow.push(); glow.translate(L.cupStart[0], 0.956, L.cupStart[2]); glow.torus(0.075, 0.01, 14, 4, [0.55, 0.42, 0.26]); glow.pop();
   // shelves & jars on wall above counter
   g.push(); g.translate(4.6, 2.25, -4.9); g.box(2.2, 0.07, 0.34, PAL.woodDark, { top: PAL.woodLight }); g.pop();
   const jars = [[3.7, 0.16, [0.72, 0.42, 0.16]], [4.05, 0.2, [0.25, 0.42, 0.2]], [4.45, 0.13, [0.8, 0.68, 0.4]], [4.85, 0.2, [0.5, 0.2, 0.15]], [5.3, 0.17, [0.8, 0.72, 0.42]]];
@@ -485,7 +485,7 @@ function buildKitchen(g, glow, warmGlow) {
   g.push(); g.translate(4.2, 2.62, -2.6); g.cone(0.3, 0.28, 12, [0.16, 0.1, 0.07], { capBot: false }); g.pop();
   glow.push(); glow.translate(4.2, 2.64, -2.6); glow.scale(1, 0.5, 1); glow.sphere(0.11, 8, 5, [1.0, 0.74, 0.36]); glow.pop();
   // collider: counters
-  colBox(2.1, 5.95, -5.0, -4.05); colBox(4.9, 5.95, -4.1, -1.25);
+  colBox(2.1, 5.95, -5.0, -4.05); colBox(4.98, 5.95, -4.1, -1.25);
 }
 
 function addArmchair(g, x, z, yaw, color, extra) {

@@ -369,7 +369,7 @@ function restModel(o) {
   o.model = m; objC(o);
 }
 function dropToFloor(o, hand) {
-  let x = clamp(hand.pos[0], -25.5, 25.5), z = clamp(hand.pos[2], -12.5, 50);
+  let x = clamp(o.pos[0], -25.5, 25.5), z = clamp(o.pos[2], -12.5, 50);
   if (!(x > -0.5 && x < 4.5)) z = Math.min(z, 36.5);
   if (collideHits(x, z, 0.12)) { x = hand.pos[0]; z = hand.pos[2]; }
   const fy = floorYAt(x, z);
@@ -412,7 +412,7 @@ function updateObjects(dt, ctx) {
       pouring = true;
       K.water = Math.max(0, K.water - dt / 3.4);
       const co = Game.cupObj;
-      if (co.underFilter && !co.held) { C.fill = Math.min(1, C.fill + dt / 3.4); cupFilling = true; }
+      if (C.underFilter && !co.held) { C.fill = Math.min(1, C.fill + dt / 3.4); cupFilling = true; }
       emitRate('pour', 46, dt, () => {
         const cc = cupFilling ? [0.5, 0.34, 0.2] : [0.72, 0.82, 0.95];
         Game.glow.spawn(spout[0] + rand(-0.012, 0.012), spout[1] - 0.01, spout[2] + rand(-0.012, 0.012), rand(-0.04, 0.04), -1.35, rand(-0.04, 0.04), 0.2, 0.02, 0.012, cc, 0.75, 3.2, 0.1);
@@ -429,7 +429,7 @@ function updateObjects(dt, ctx) {
   const co = Game.cupObj, cModel = co.model, rim = M4.point(cModel, CUP_RIM);
   C.sipCd = Math.max(0, C.sipCd - dt);
   const dxh = rim[0] - head[0], dyh = rim[1] - head[1], dzh = rim[2] - head[2];
-  const nearHead = co.held && C.fill > 0.001 && (dxh * dxh + dyh * dyh + dzh * dzh) < 0.3 * 0.3 && Game.death.state === 'alive';
+  const nearHead = co.held && C.fill > 0.001 && (dxh * dxh + dyh * dyh + dzh * dzh) < 0.36 * 0.36 && Game.death.state === 'alive';
   if (nearHead && C.sipCd <= 0) {
     C.sipT += dt;
     if (C.sipT >= 0.75) { C.sipT = 0; C.sipCd = 0.9; C.fill = Math.max(0, C.fill - 0.2); Game.sfx.slurp(); Game.warmFlash = 0.85; if (C.fill < 0.015) C.fill = 0; }
@@ -494,7 +494,7 @@ Game.onTriggerUp = function (hand) {
   const o = hand.held; if (!o) return;
   hand.held = null; o.held = null;
   if (Game.death.state !== 'alive') { dropToFloor(o, hand); if (o.kind === 'kettle') Game.kettle.onStove = false; if (o.kind === 'cup') Game.cup.underFilter = false; return; }
-  const hp = hand.pos;
+  const hp = o.pos;
   if (o.kind === 'log') {
     const fire = L.fire, dx = hp[0] - fire[0], dz = hp[2] - fire[2];
     if (dx * dx + dz * dz < 1.2 * 1.2 && hp[1] > 0.1 && hp[1] < 2.1) {
@@ -508,22 +508,22 @@ Game.onTriggerUp = function (hand) {
   }
   if (o.kind === 'kettle') {
     const B = L.burner, dx = hp[0] - B[0], dz = hp[2] - B[2];
-    if (dx * dx + dz * dz < 0.4 * 0.4 && hp[1] > 0.8 && hp[1] < 1.6) {
-      o.pos = [B[0], 0.993, B[2]]; o.yaw = 0; Game.kettle.onStove = true; Game.sfx.clunk(); return;
+    if (dx * dx + dz * dz < 0.55 * 0.55 && hp[1] > 0.72 && hp[1] < 1.5) {
+      o.pos = [B[0], 0.993, B[2]]; o.yaw = 0; o.model = M4.mul(M4.translation(B[0], 0.993, B[2]), M4.rotY(0)); Game.kettle.onStove = true; Game.sfx.clunk(); return;
     }
     dropToFloor(o, hand); Game.kettle.onStove = false; Game.sfx.drop(); return;
   }
   if (o.kind === 'cup') {
     const S = L.filterSlot, dx = hp[0] - S[0], dz = hp[2] - S[2];
-    if (dx * dx + dz * dz < 0.3 * 0.3 && hp[1] > 0.85 && hp[1] < 1.5) {
-      o.pos = [S[0], S[1], S[2]]; o.yaw = 0.5; Game.cup.underFilter = true; Game.sfx.clunk(); return;
+    if (dx * dx + dz * dz < 0.46 * 0.46 && hp[1] > 0.8 && hp[1] < 1.5) {
+      o.pos = [S[0], S[1], S[2]]; o.yaw = 0.5; o.model = M4.mul(M4.translation(S[0], S[1], S[2]), M4.rotY(0.5)); Game.cup.underFilter = true; Game.sfx.clunk(); return;
     }
     dropToFloor(o, hand); Game.cup.underFilter = false; Game.sfx.drop(); return;
   }
   if (o.kind === 'flash') { dropToFloor(o, hand); Game.flash.on = false; Game.sfx.drop(); return; }
   if (o.kind === 'gem') {
     const S = L.standTop, d = V.dist(hp, S);
-    if (d < 0.55 && !Game.gem.placed) {
+    if (d < 0.62 && !Game.gem.placed) {
       o.pos = [S[0], S[1] + 0.03, S[2]]; o.yaw = 0; o.enabled = false; o.model = M4.mul(M4.translation(o.pos[0], o.pos[1], o.pos[2]), M4.rotY(0));
       Game.gem.placed = 1; startFireworks(); return;
     }
