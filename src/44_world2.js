@@ -294,7 +294,8 @@ function buildFuselage(g, glow, dRings, dTiles, dDisco) {
     dTiles.push(); dTiles.translate(FX + (r ? 0.62 : -0.62), 0.466, 19.9 + k * 1.5); dTiles.box(0.52, 0.03, 0.92, [kk, kk, kk]); dTiles.pop();
   }
   // disco ball
-  dDisco.push(); dDisco.translate(FX, 4.55, 26.2); dDisco.sphere(0.46, 12, 7, [0.86, 0.82, 0.98]); dDisco.pop();
+  // model transform places & spins the ball at (FX, 4.55, 26.2): keep its geometry centred on its own origin
+  dDisco.sphere(0.46, 12, 7, [0.86, 0.82, 0.98]);
   g.tube([FX, 4.55, 26.2], [FX, 5.75, 26.2], 0.03, PAL.steel, 5);
   // livery board above the door + interior neon mount
   g.push(); g.translate(FX - 2.72, 3.62, 26); g.box(0.14, 1.02, 4.1, [0.93, 0.71, 0.15]); g.pop();
