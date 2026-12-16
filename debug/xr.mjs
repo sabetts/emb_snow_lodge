@@ -1,5 +1,5 @@
 import { openGame, check, log, finish } from './common.mjs';
-const { browser, page, errors, ev } = await openGame({ width: 420, height: 260 });
+const { browser, page, errors, ev, shot } = await openGame({ width: 420, height: 260 });
 await ev(() => {
   const { App, Game, M4, V } = window.__emb;
   ZOMBIE_WP.length = 0; ZOMBIE_WP.push([-24, -10]); Game.zombie.pos = [-24, 0, -10]; Game.zombie.wp = 0;
@@ -153,5 +153,47 @@ check('XR trigger press starts revive', xrD3.state === 'revive', xrD3);
 await ev(() => { X.btn(0, false); X.shot(120); });
 const xrD4 = await ev(() => ({ state: Game.death.state, rig: App.rig.pos.map(v => +v.toFixed(2)) }));
 check('XR revive returns to spawn', xrD4.state === 'alive' && xrD4.rig[0] === 0 && xrD4.rig[2] === 3.2, xrD4);
+// 8. visible hand avatars for both tracked controllers / hands
+await ev(() => { resetWorld(); App.rig.pos = [4.6, 0, -2.6]; App.rig.yaw = 0; App.xr.active = true; X.use('both'); X.aim([4.2, 1.3, -3.4], [4.6, 1.14, -4.5]); X.aimL([5.0, 1.3, -3.4], [5.0, 1.14, -4.5]); X.shot(3); });
+const handOut = await ev(() => {
+  const { App, Game } = window.__emb, l = App.hands[0], r = App.hands[1];
+  return {
+    meshes: !!(Game.handMeshes && Game.handMeshes.left && Game.handMeshes.right),
+    leftActive: l.active && l.xr, rightActive: r.active && r.xr,
+    leftPos: l.pos.map(v => +v.toFixed(2)), rightPos: r.pos.map(v => +v.toFixed(2)),
+  };
+});
+log('two XR hands', handOut);
+check('XR shows one hand mesh per controller/hand', handOut.meshes && handOut.leftActive && handOut.rightActive && handOut.leftPos[0] !== handOut.rightPos[0], handOut);
+// fallback (no gripSpace, e.g. hand tracking / simple pointer): hand aims along the ray
+const fb = await ev(() => {
+  X.use('right'); X.src.gripSpace = null; X.aim([4.6, 1.3, -3.4], [4.6, 5.5, -3.6]); X.shot(4);
+  const h = X.h(), d = M4.dir(h.mat, [0, 0, -1]), dot = d[0] * h.rayD[0] + d[1] * h.rayD[1] + d[2] * h.rayD[2];
+  const c = [h.rayO[0] + h.rayD[0] * 0.08, h.rayO[1] + h.rayD[1] * 0.08, h.rayO[2] + h.rayD[2] * 0.08];
+  const out = { dot: +dot.toFixed(4), cErr: +Math.hypot(h.pos[0] - c[0], h.pos[1] - c[1], h.pos[2] - c[2]).toFixed(4) };
+  X.src.gripSpace = { tag: 'g' }; X.use('right');
+  return out;
+});
+log('fallback hand pose', fb);
+check('no-grip hand aligns to aim ray', fb.dot > 0.9999 && fb.cErr < 1e-4, fb);
+// visual check of the authored hand meshes from a paused desktop view
+await page.setViewportSize({ width: 960, height: 600 });
+await ev(() => {
+  const { App, M4 } = window.__emb;
+  App.started = false; App.xr.active = false;
+  App.rig.pos = [0, 0, 12]; App.rig.yaw = 0; App.rig.pitch = -0.12;
+  stepDesktop(0.016);
+  const v = App.view, eye = v.eye, f = v.fwd, rt = v.right, u = v.up;
+  const put = (h, side) => {
+    const p = [eye[0] + f[0] * 0.42 + rt[0] * side * 0.19 - u[0] * 0.2, eye[1] + f[1] * 0.42 + rt[1] * side * 0.19 - u[1] * 0.2, eye[2] + f[2] * 0.42 + rt[2] * side * 0.19 - u[2] * 0.2];
+    h.xr = true; h.active = true;
+    h.mat = M4.basis(rt[0], rt[1], rt[2], u[0], u[1], u[2], -f[0], -f[1], -f[2], p[0], p[1], p[2]);
+    h.pos = p;
+  };
+  put(App.hands[0], -1); put(App.hands[1], 1);
+  renderDesktop();
+});
+await shot('xr_hands.png');
+await ev(() => { const { App } = window.__emb; App.xr.active = true; App.started = true; App.lastDesktopT = performance.now(); });
 finish('xr', errors);
 await browser.close();

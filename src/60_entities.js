@@ -97,6 +97,29 @@ class SnowField {
   }
 }
 
+// ---------- XR hand avatars ----------
+function buildHandGeo(id) {
+  const g = new Geo();
+  const mirror = id === 'left' ? 1 : -1;
+  const glove = [0.36, 0.30, 0.25], sleeve = [0.10, 0.12, 0.16];
+  const accent = id === 'left' ? [0.18, 0.62, 0.82] : [0.95, 0.52, 0.16];
+  // cuff / wrist points back toward the arm (+Z); fingers point along the aim (-Z)
+  g.tube([0, 0, 0.02], [0, 0.002, 0.15], 0.048, sleeve, 10, 0.058, true);
+  g.push(); g.translate(0, 0.001, 0.045); g.rotX(PI / 2); g.torus(0.051, 0.010, 12, 5, accent); g.pop();
+  g.push(); g.translate(0, 0, -0.035); g.scale(1.0, 0.56, 1.16); g.sphere(0.064, 9, 5, glove); g.pop();
+  g.push(); g.translate(0, 0.030, -0.035); g.box(0.066, 0.012, 0.052, accent); g.pop();
+  const fxs = [-0.045, -0.015, 0.015, 0.045], lens = [0.070, 0.084, 0.080, 0.062];
+  for (let i = 0; i < 4; i++) {
+    const x = fxs[i], L = lens[i];
+    const b0 = [x, 0.004, -0.095], m = [x * 1.01, -0.006, -0.095 - L * 0.55], t = [x * 1.03, -0.028, -0.095 - L];
+    g.tube(b0, m, 0.014, glove, 6, 0.013, false);
+    g.tube(m, t, 0.013, glove, 6, 0.011, true);
+  }
+  g.tube([mirror * 0.055, -0.004, -0.025], [mirror * 0.096, -0.012, -0.050], 0.016, glove, 6, 0.014, false);
+  g.tube([mirror * 0.096, -0.012, -0.050], [mirror * 0.114, -0.030, -0.090], 0.014, glove, 6, 0.011, true);
+  return g;
+}
+
 // ---------- game setup ----------
 function initGame(renderer, sfx) {
   Game.renderer = renderer; Game.sfx = sfx; Game.gl = renderer.gl;
@@ -107,6 +130,7 @@ function initGame(renderer, sfx) {
   // unit helpers
   { const u = new Geo(); u.box(1, 1, 1, [1, 1, 1]); Game.unitBox = M(u); }
   { const u = new Geo(); u.sphere(1, 10, 7, [1, 1, 1]); Game.unitSphere = M(u); }
+  Game.handMeshes = { left: M(buildHandGeo('left')), right: M(buildHandGeo('right')) };
   let b;
   // log
   b = new Geo(); b.push(); b.translate(-0.23, 0, 0); b.rotZ(-PI / 2); b.cyl(0.08, 0.076, 0.46, 8, [0.36, 0.23, 0.12], { topColor: [0.64, 0.49, 0.3] }); b.pop();

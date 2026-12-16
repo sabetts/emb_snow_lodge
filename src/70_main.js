@@ -375,7 +375,17 @@ function stepXR(frame, pose, dt) {
     const flt = filterRay(h, rawO, rawD, dt);
     h.rayO = flt.o; h.rayD = flt.d;
     if (gp) { h.mat = M4.mul(rigM, gp.transform.matrix); h.pos = M4.pos(h.mat); }
-    else { h.mat = M4.mul(M4.translation(h.rayO[0] + h.rayD[0] * 0.08, h.rayO[1] + h.rayD[1] * 0.08, h.rayO[2] + h.rayD[2] * 0.08), M4.rotY(rig.yaw)); h.pos = M4.pos(h.mat); }
+    else {
+      // no grip pose (hand tracking / simple pointer): centre a hand on the aim ray and point it forward
+      const d = h.rayD, o = [h.rayO[0] + d[0] * 0.08, h.rayO[1] + d[1] * 0.08, h.rayO[2] + d[2] * 0.08];
+      let rt = V.cross(d, headUp);
+      if (V.len(rt) < 0.05) rt = V.cross(d, headRight);
+      if (V.len(rt) < 0.05) rt = [1, 0, 0];
+      rt = V.norm(rt);
+      const up2 = V.norm(V.cross(rt, d));
+      h.mat = M4.basis(rt[0], rt[1], rt[2], up2[0], up2[1], up2[2], -d[0], -d[1], -d[2], o[0], o[1], o[2]);
+      h.pos = o;
+    }
     h.right = V.norm(M4.dir(h.mat, [1, 0, 0])); h.up = V.norm(M4.dir(h.mat, [0, 1, 0]));
     const pad = src.gamepad;
     let trig = false, sq = false, sx = 0, sy = 0;
@@ -599,6 +609,14 @@ function renderEye(viewProj, eye, camRight, camUp, camFwd) {
     let zm = M4.mul(M4.translation(Z.pos[0], Z.pos[1] + Z.bob, Z.pos[2]), M4.rotY(Z.yaw || 0));
     zm = M4.mul(zm, M4.rotX(-(Z.lean || 0.16))); zm = M4.mul(zm, M4.rotZ(Z.sway || 0));
     R.drawMesh(Game.zombieMesh, zm);
+  }
+  // XR hand avatars, one for each tracked controller/hand
+  for (const h of Game.hands) {
+    if (!h.xr || !h.active) continue;
+    const hm = Game.handMeshes && Game.handMeshes[h.id];
+    if (!hm) continue;
+    const he = h.id === 'left' ? [0.035, 0.075, 0.11] : [0.12, 0.065, 0.025];
+    R.drawMesh(hm, h.mat, { emissive: he });
   }
   // XR lasers + reticles only; desktop just uses the DOM crosshair dot
   const alive = Game.death.state === 'alive';
