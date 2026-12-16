@@ -3126,7 +3126,8 @@ async function setupXR(btn) {
   try {
     const ok = await navigator.xr.isSessionSupported('immersive-vr');
     if (!ok) return;
-    btn.style.display = 'block'; xr.supported = true;
+    App.xr.supported = true;
+    btn.style.display = 'block';
     btn.addEventListener('click', enterVR);
   } catch (e) { /* no XR */ }
 }
@@ -3134,6 +3135,7 @@ async function enterVR() {
   const xr = App.xr;
   if (xr.active || xr.pending) return;
   xr.pending = true;
+  App.ui.vrbtn.textContent = 'Enter VR';
   beginPlay();
   startAudio();
   let session = null, layer = null, refSpace = null, yOff = 0;
