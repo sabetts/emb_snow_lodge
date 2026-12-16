@@ -1,0 +1,808 @@
+// Dynamic objects, gameplay systems, enemies, fireworks, particles, environment + audio state.
+const KETTLE_SPOUT = [0.286, 0.28, 0], CUP_RIM = [0, 0.125, 0], FL_LENS = [0, 0, -0.085];
+const ENV = {
+  outdoor: { ambSky: [0.105, 0.14, 0.25], ambGround: [0.055, 0.075, 0.14], sunDir: V.norm([-0.38, 0.72, 0.58]), sunCol: [0.27, 0.35, 0.58], fogColor: [0.042, 0.062, 0.125], fog: [22, 94, 0.88] },
+  lodge: { ambSky: [0.16, 0.105, 0.07], ambGround: [0.075, 0.048, 0.032], sunDir: [0, 1, 0], sunCol: [0, 0, 0], fogColor: [0.045, 0.032, 0.025], fog: [7, 40, 0.7] },
+  rave: { ambSky: [0.075, 0.03, 0.14], ambGround: [0.035, 0.02, 0.075], sunDir: [0, 1, 0], sunCol: [0, 0, 0], fogColor: [0.03, 0.014, 0.065], fog: [5, 27, 0.62] },
+  igloo: { ambSky: [0.14, 0.125, 0.2], ambGround: [0.07, 0.06, 0.10], sunDir: [0, 1, 0], sunCol: [0, 0, 0], fogColor: [0.05, 0.05, 0.09], fog: [4, 25, 0.7] },
+  cave: { ambSky: [0.012, 0.014, 0.02], ambGround: [0.004, 0.005, 0.008], sunDir: [0, 1, 0], sunCol: [0, 0, 0], fogColor: [0.0, 0.0, 0.0], fog: [1.5, 14, 0.97] },
+};
+const PALETTE_FW = [[1.0, 0.3, 0.35], [1.0, 0.72, 0.2], [0.35, 0.85, 1.0], [1.0, 0.4, 0.9], [0.55, 1.0, 0.45], [1.0, 0.55, 0.15], [0.75, 0.6, 1.0], [1.0, 0.95, 0.75]];
+const ZOMBIE_WP = [[-19, 33.5], [-8.5, 33.5], [5.5, 33.2], [8.4, 27.5], [7.2, 16.6], [7.6, 10.6], [-4.5, 8.4], [-8.6, 11], [-8.2, 20.5], [-19, 22.5], [-21, 28]];
+
+function floorYAt(x, z) {
+  if (x > 2.05 && x < 5.98 && z > -5.05 && z < -4.0) return 0.95;
+  if (x > 4.88 && x < 5.98 && z > -4.2 && z < -1.25) return 0.95;
+  const F = L.fuselage;
+  if (x > 12.95 && x < 17.05 && z > 15.95 && z < 36.05) return 0.45;
+  if (z > 37.6 && x > -1 && x < 5) return 0.03;
+  const dIg = Math.hypot(x - L.igloo[0], z - L.igloo[2]);
+  if (dIg < 4.15 && x > L.igloo[0] + 2.2) return 0.07;
+  return 0.0;
+}
+function zoneAt(x, z) {
+  if (z > 37.7 && x > -1 && x < 5) return 'cave';
+  const F = L.fuselage;
+  if (x > F.x - 2.55 && x < F.x + 2.55 && z > 15.7 && z < 36.3) return 'rave';
+  if (Math.hypot(x - L.igloo[0], z - L.igloo[2]) < 4.9) return 'igloo';
+  if (Math.abs(x) < 6.25 && Math.abs(z) < 5.25) return 'lodge';
+  return 'outdoor';
+}
+function collideHits(x, z, r) {
+  for (const c of World.colliders) {
+    if (c.t === 'b') { if (x > c.x0 - r && x < c.x1 + r && z > c.z0 - r && z < c.z1 + r) return true; }
+    else if (c.t === 'c') { const dx = x - c.x, dz = z - c.z; if (dx * dx + dz * dz < (c.r + r) * (c.r + r)) return true; }
+    else {
+      const g = c.gap;
+      if (g && x > g.x0 && x < g.x1 && z > g.z0 && z < g.z1) continue;
+      const d = Math.hypot(x - c.x, z - c.z);
+      if (d > c.r - c.band - r && d < c.r + c.band + r) return true;
+    }
+  }
+  return false;
+}
+function clampToWorld(p, inCaveAllowed) {
+  const b = World.bounds;
+  p[0] = clamp(p[0], b.x0, b.x1);
+  const zMax = (p[0] > -0.5 && p[0] < 4.5) ? 50.9 : b.z1;
+  p[2] = clamp(p[2], b.z0, zMax);
+}
+function slideMove(p, dx, dz, r, inCave) {
+  if (dx) { const nx = p[0] + dx; if (!collideHits(nx, p[2], r)) p[0] = nx; }
+  if (dz) { const nz = p[2] + dz; if (!collideHits(p[0], nz, r)) p[2] = nz; }
+  clampToWorld(p, inCave);
+}
+
+// ---------- snow ----------
+class SnowField {
+  constructor(gl, n) {
+    this.gl = gl; this.n = n;
+    this.px = new Float32Array(n); this.py = new Float32Array(n); this.pz = new Float32Array(n);
+    this.ph = new Float32Array(n); this.sp = new Float32Array(n); this.sz = new Float32Array(n); this.al = new Float32Array(n);
+    this.data = new Float32Array(n * 8);
+    this.buf = gl.createBuffer();
+    for (let i = 0; i < n; i++) {
+      this.px[i] = rand(-18, 18); this.pz[i] = rand(-18, 18); this.py[i] = rand(0, 16);
+      this.ph[i] = rand(0, TAU); this.sp[i] = rand(0.7, 1.7); this.sz[i] = rand(0.022, 0.06); this.al[i] = rand(0.35, 0.9);
+    }
+  }
+  update(dt, cx, cz, windX, windZ, t, strength) {
+    const n = this.n, S = 18, H = 15;
+    for (let i = 0; i < n; i++) {
+      const ph = this.ph[i];
+      let x = this.px[i] + (windX * (0.7 + 0.5 * Math.sin(ph + t * 0.6)) + Math.sin(t * 1.3 + ph) * 0.35) * dt;
+      let z = this.pz[i] + (windZ * (0.7 + 0.5 * Math.cos(ph * 1.7 + t * 0.5)) + Math.cos(t * 1.1 + ph) * 0.3) * dt;
+      let y = this.py[i] - this.sp[i] * dt;
+      if (y < 0.02) y += H;
+      if (x < cx - S) x += 2 * S; else if (x > cx + S) x -= 2 * S;
+      if (z < cz - S) z += 2 * S; else if (z > cz + S) z -= 2 * S;
+      this.px[i] = x; this.py[i] = y; this.pz[i] = z;
+      const o = i * 8;
+      this.data[o] = x; this.data[o + 1] = y; this.data[o + 2] = z; this.data[o + 3] = this.sz[i] * (0.5 + 0.5 * strength);
+      this.data[o + 4] = 0.82; this.data[o + 5] = 0.87; this.data[o + 6] = 1.0; this.data[o + 7] = this.al[i] * strength;
+    }
+  }
+  render(prog) {
+    const gl = this.gl;
+    gl.bindVertexArray(prog.vao);
+    bindInstAttribs(gl, this.buf);
+    gl.bufferData(gl.ARRAY_BUFFER, this.data, gl.DYNAMIC_DRAW);
+    gl.uniform1f(prog.u.uMode.loc, 1);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.n);
+  }
+}
+
+// ---------- game setup ----------
+function initGame(renderer, sfx) {
+  Game.renderer = renderer; Game.sfx = sfx; Game.gl = renderer.gl;
+  Game.glow = new ParticlePool(renderer.gl, 4200, 0);
+  Game.snow = new SnowField(renderer.gl, 1500);
+  const gl = renderer.gl;
+  const M = (g) => renderer.createMesh(g.data());
+  // unit helpers
+  { const u = new Geo(); u.box(1, 1, 1, [1, 1, 1]); Game.unitBox = M(u); }
+  { const u = new Geo(); u.sphere(1, 10, 7, [1, 1, 1]); Game.unitSphere = M(u); }
+  let b;
+  // log
+  b = new Geo(); b.push(); b.translate(-0.23, 0, 0); b.rotZ(-PI / 2); b.cyl(0.08, 0.076, 0.46, 8, [0.36, 0.23, 0.12], { topColor: [0.64, 0.49, 0.3] }); b.pop();
+  b.tube([0.05, 0.03, 0.05], [0.13, 0.12, 0.09], 0.026, [0.32, 0.2, 0.1], 5, 0.018, true);
+  Game.logMesh = M(b);
+  // kettle (baked scale 1.3)
+  b = new Geo(); b.push(); b.scale(1.3, 1.3, 1.3);
+  b.lathe([[0.105, 0], [0.128, 0.018], [0.128, 0.13], [0.102, 0.168], [0.062, 0.176]], 14, [0.62, 0.13, 0.10], { capBot: true, capColor: [0.2, 0.2, 0.22] });
+  b.push(); b.translate(0, 0.176, 0); b.cyl(0.07, 0.06, 0.022, 12, [0.78, 0.74, 0.64], { topColor: [0.86, 0.82, 0.72] }); b.cyl(0.022, 0.026, 0.03, 8, [0.09, 0.09, 0.1], { y0: 0.022 }); b.pop();
+  b.tube([0.1, 0.07, 0], [0.17, 0.13, 0], 0.04, [0.56, 0.11, 0.09], 8, 0.03, false);
+  b.tube([0.17, 0.13, 0], [0.222, 0.2, 0], 0.03, [0.56, 0.11, 0.09], 8, 0.024, false);
+  b.push(); b.translate(0, 0.168, 0); b.rotX(-PI / 2); b.torus(0.108, 0.02, 10, 5, [0.08, 0.08, 0.09], { arc: PI * 0.96, start: PI + 0.02 }); b.pop();
+  b.pop(); Game.kettleMesh = M(b);
+  // cup (baked scale 1.4)
+  b = new Geo(); b.push(); b.scale(1.4, 1.4, 1.4);
+  b.lathe([[0.043, 0], [0.048, 0.008], [0.048, 0.082]], 14, [0.86, 0.84, 0.78], { capBot: true, capColor: [0.75, 0.73, 0.68] });
+  b.lathe([[0.04, 0.082], [0.04, 0.08], [0.037, 0.014]], 14, [0.2, 0.34, 0.55], { inward: true });
+  b.push(); b.translate(0, 0.084, 0); b.rotX(-PI / 2); b.torus(0.048, 0.008, 14, 5, [0.2, 0.34, 0.55]); b.pop();
+  b.push(); b.translate(0.046, 0.05, 0); b.rotX(-PI / 2); b.torus(0.028, 0.008, 10, 4, [0.86, 0.84, 0.78], { arc: PI, start: -PI / 2 }); b.pop();
+  b.pop(); Game.cupMesh = M(b);
+  b = new Geo(); b.cyl(0.052, 0.052, 0.006, 14, [0.17, 0.095, 0.045]); Game.coffeeMesh = M(b);
+  // flashlight
+  b = new Geo();
+  b.push(); b.translate(0, 0, 0.13); b.rotX(-PI / 2); b.cyl(0.032, 0.04, 0.26, 10, [0.88, 0.6, 0.1], { topColor: [0.12, 0.12, 0.13] }); b.pop();
+  b.push(); b.translate(0, 0, 0.01); b.rotX(-PI / 2); b.cyl(0.058, 0.062, 0.075, 12, [0.1, 0.1, 0.11], { topColor: [0.14, 0.14, 0.15] }); b.pop();
+  b.push(); b.translate(0, 0, 0.058); b.rotX(PI / 2); b.torus(0.042, 0.011, 10, 4, [0.08, 0.08, 0.09]); b.pop();
+  Game.flashMesh = M(b);
+  // gem
+  b = new Geo(); b.push(); b.scale(1, 1.45, 1); b.gem(0.13, [1.0, 0.32, 0.85], 6, [0.42, 0.72, 1.0]); b.pop(); Game.gemMesh = M(b);
+  // zombie
+  b = new Geo(); buildZombieGeo(b); Game.zombieMesh = M(b);
+  // yeti + eyes
+  b = new Geo(); buildYetiGeo(b); Game.yetiMesh = M(b);
+  b = new Geo(); b.ellipsoid(-0.19, 1.04, -1.23, 0.072, 0.062, 0.05, 8, 5, [1, 1, 1]); b.ellipsoid(0.19, 1.04, -1.23, 0.072, 0.062, 0.05, 8, 5, [1, 1, 1]); Game.yetiEyesMesh = M(b);
+
+  // objects
+  const home = (p) => p.slice();
+  Game.objs = [];
+  const mk = (kind, mesh, pos, yaw, pickR, pickOff, off, lift) => {
+    const o = { kind, mesh, pos: home(pos), home: home(pos), homeYaw: yaw, yaw, pickR, pickOff, off, lift, held: null, active: true, enabled: true, respawnT: 0, c: pos.slice(), model: M4.create() };
+    Game.objs.push(o); return o;
+  };
+  Game.kettleObj = mk('kettle', Game.kettleMesh, L.kettleStart, 0.3, 0.27, [0, 0.14, 0], [0.0, -0.13, -0.08], 0);
+  Game.cupObj = mk('cup', Game.cupMesh, L.cupStart, -0.4, 0.2, [0, 0.075, 0], [-0.03, -0.11, -0.1], 0);
+  Game.flashObj = mk('flash', Game.flashMesh, L.flashlightStart, 0.5, 0.22, [0, 0, 0], [0, -0.02, -0.1], 0.06);
+  Game.gemObj = mk('gem', Game.gemMesh, L.gem, 0, 0.2, [0, 0, 0], [0, 0.04, -0.09], 0.21);
+  Game.logObjs = L.logSpawns.map((p, i) => mk('log', Game.logMesh, p, 0.12 * i - 0.1, 0.26, [0, 0, 0], [0, 0.0, -0.08], 0.085));
+  for (const o of Game.objs) o.c = [o.pos[0] + o.pickOff[0], o.pos[1] + o.pickOff[1], o.pos[2] + o.pickOff[2]];
+
+  // signs
+  for (const s of World.signs) {
+    const cv = makeSignCanvas(s.id);
+    s.tex = renderer.makeTexture(cv);
+    s.h = s.w * cv.height / cv.width;
+  }
+  // tellers
+  for (const t of World.tellers) { t.lines = STORIES[t.name] || ['...']; t.idx = (Math.random() * t.lines.length) | 0; t.timer = 0; t.tex = null; t.alpha = 0; t.model = M4.create(); t.w = 1.15; t.h = 0.4; }
+  // death texts
+  Game.deathTex = { yeti: renderer.makeTexture(makeDeathCanvas('yeti')), zombie: renderer.makeTexture(makeDeathCanvas('zombie')) };
+
+  // env + action state
+  Game.envCur = { ambSky: ENV.outdoor.ambSky.slice(), ambGround: ENV.outdoor.ambGround.slice(), sunDir: ENV.outdoor.sunDir.slice(), sunCol: ENV.outdoor.sunCol.slice(), fogColor: ENV.outdoor.fogColor.slice(), fog: ENV.outdoor.fog.slice() };
+  Game.env = { ambSky: [0, 0, 0], ambGround: [0, 0, 0], sunDir: [0, 1, 0], sunCol: [0, 0, 0], fogColor: [0, 0, 0], fog: [20, 90, 0.85], spotPos: [0, 0, 0], spotDir: [0, 0, -1], spotCol: [0, 0, 0], spotOn: 0 };
+  Game.zone = 'outdoor'; Game.time = 0; Game.acc = {};
+  Game.death = { state: 'alive', t: 0, cause: 'yeti', tex: null, pos: [0, 0, 0], right: [1, 0, 0], up: [0, 1, 0], fwd: [0, 0, -1], w: 1.9 };
+  Game.warmFlash = 0; Game.shake = 0;
+  Game.ready = true;
+}
+function makeDeathCanvas(kind) {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 300;
+  const ctx = c.getContext('2d'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const big = kind === 'yeti' ? 'THE YETI ATE YOU' : 'THE SNOW ZOMBIE GOT YOU';
+  const sub = kind === 'yeti' ? 'you woke him. try not to shine it in his eyes.' : 'he is slow. you are faster than that.';
+  ctx.shadowColor = kind === 'yeti' ? 'rgba(255,60,40,0.9)' : 'rgba(120,200,255,0.85)'; ctx.shadowBlur = 26;
+  ctx.font = '900 104px "Arial Black", Impact, sans-serif'; ctx.fillStyle = kind === 'yeti' ? '#ffd7c4' : '#d9f0ff';
+  ctx.fillText(big, 512, 112);
+  ctx.shadowBlur = 10; ctx.font = 'italic 600 40px Georgia, serif'; ctx.fillStyle = '#f2e6d0';
+  ctx.fillText(sub, 512, 224);
+  return c;
+}
+function buildZombieGeo(g) {
+  const skin = [0.45, 0.58, 0.66], jersey = [0.2, 0.26, 0.38], pants = [0.11, 0.12, 0.16], crust = [0.7, 0.78, 0.9];
+  g.push(); g.rotX(0.16); // leaning forward
+  // legs
+  for (const s of [-1, 1]) {
+    g.tube([s * 0.1, 0.9, 0], [s * 0.13, 0.5, -0.06 + s * 0.07], 0.085, pants, 7, 0.07, false);
+    g.tube([s * 0.13, 0.5, -0.06 + s * 0.07], [s * 0.13, 0.08, 0.02 - s * 0.08], 0.062, pants, 7, 0.05, false);
+    g.push(); g.translate(s * 0.13, 0.05, -0.04 - s * 0.08); g.box(0.1, 0.1, 0.27, [0.06, 0.06, 0.07]); g.pop();
+  }
+  // torso (tattered jacket)
+  g.tube([0, 0.9, 0], [0, 1.42, -0.12], 0.17, jersey, 8, 0.2, false);
+  g.ellipsoid(0, 1.18, -0.06, 0.23, 0.3, 0.2, 8, 5, jersey);
+  // torn hem
+  g.ellipsoid(0.12, 0.88, 0.02, 0.11, 0.13, 0.14, 6, 4, jersey);
+  // shoulders snow crust
+  g.ellipsoid(0, 1.46, -0.12, 0.28, 0.07, 0.2, 8, 4, crust);
+  // arms reaching forward
+  for (const s of [-1, 1]) {
+    const wob = s * 0.05;
+    g.tube([s * 0.2, 1.4, -0.1], [s * 0.24, 1.34 + wob, -0.45], 0.065, jersey, 6, 0.052, false);
+    g.tube([s * 0.24, 1.34 + wob, -0.45], [s * 0.2, 1.3 + wob, -0.76], 0.046, skin, 6, 0.04, false);
+    g.ellipsoid(s * 0.2, 1.29 + wob, -0.82, 0.055, 0.04, 0.075, 6, 4, skin);
+  }
+  // head
+  g.push(); g.translate(0.03, 1.62, -0.18); g.rotZ(0.2); g.rotX(0.1);
+  g.sphere(0.125, 9, 6, skin);
+  g.ellipsoid(0, 0.075, 0.0, 0.125, 0.07, 0.14, 8, 4, [0.58, 0.14, 0.12]); // cracked helmet
+  g.push(); g.translate(0, 0.075, -0.13); g.box(0.2, 0.03, 0.12, [0.58, 0.14, 0.12]); g.pop();
+  g.push(); g.translate(-0.045, 0.015, -0.112); g.box(0.035, 0.02, 0.02, [0.95, 0.95, 0.85]); g.pop();
+  g.push(); g.translate(0.045, 0.015, -0.112); g.box(0.035, 0.02, 0.02, [0.95, 0.95, 0.85]); g.pop();
+  g.push(); g.translate(0, -0.062, -0.108); g.box(0.09, 0.03, 0.03, [0.05, 0.05, 0.08]); g.pop();
+  g.pop();
+  g.pop();
+}
+function buildYetiGeo(g) {
+  const fur = [0.6, 0.67, 0.8], fur2 = [0.5, 0.57, 0.72], face = [0.2, 0.27, 0.4], dark = [0.12, 0.14, 0.2];
+  // body curled on the ground, head toward -z
+  g.ellipsoid(0, 0.72, 0.2, 0.95, 0.78, 1.15, 12, 7, fur);
+  g.ellipsoid(0.15, 0.95, 0.35, 0.75, 0.5, 0.9, 10, 6, fur2);
+  g.ellipsoid(0, 1.0, -0.72, 0.56, 0.52, 0.5, 12, 7, fur);
+  g.ellipsoid(0, 0.92, -1.04, 0.37, 0.31, 0.25, 10, 6, face);
+  g.ellipsoid(0, 0.76, -1.06, 0.24, 0.11, 0.15, 8, 4, dark);
+  g.push(); g.translate(0, 1.15, -1.1); g.rotX(0.25); g.box(0.72, 0.12, 0.2, fur2); g.pop();
+  // nose
+  g.ellipsoid(0, 0.96, -1.28, 0.085, 0.06, 0.05, 6, 4, [0.1, 0.13, 0.2]);
+  // brows
+  g.ellipsoid(-0.2, 1.13, -1.16, 0.17, 0.06, 0.08, 6, 4, fur2); g.ellipsoid(0.2, 1.13, -1.16, 0.17, 0.06, 0.08, 6, 4, fur2);
+  // teeth
+  for (const s of [-1, 1]) { g.push(); g.translate(s * 0.1, 0.81, -1.19); g.cone(0.035, 0.09, 5, [0.9, 0.88, 0.8]); g.pop(); }
+  // arms: one tucked under head, one along the body
+  g.tube([0.68, 0.95, -0.35], [0.98, 0.42, -0.8], 0.26, fur, 9, 0.22, false);
+  g.tube([0.98, 0.42, -0.8], [0.55, 0.22, -1.3], 0.22, fur, 9, 0.2, false);
+  g.ellipsoid(0.5, 0.22, -1.38, 0.26, 0.2, 0.28, 9, 5, fur2);
+  g.tube([-0.68, 0.92, -0.25], [-1.02, 0.4, -0.1], 0.26, fur, 9, 0.22, false);
+  g.tube([-1.02, 0.4, -0.1], [-0.85, 0.2, -0.6], 0.22, fur, 9, 0.2, false);
+  g.ellipsoid(-0.82, 0.2, -0.68, 0.26, 0.19, 0.3, 9, 5, fur2);
+  // legs and feet
+  g.ellipsoid(0.52, 0.32, 0.95, 0.36, 0.32, 0.5, 9, 5, fur);
+  g.ellipsoid(-0.5, 0.32, 0.95, 0.36, 0.32, 0.5, 9, 5, fur);
+  g.ellipsoid(0.54, 0.17, 1.32, 0.3, 0.18, 0.36, 8, 5, fur2);
+  g.ellipsoid(-0.54, 0.17, 1.32, 0.3, 0.18, 0.36, 8, 5, fur2);
+  // ears
+  g.ellipsoid(-0.5, 1.26, -0.5, 0.16, 0.17, 0.1, 7, 4, fur2); g.ellipsoid(0.5, 1.26, -0.5, 0.16, 0.17, 0.1, 7, 4, fur2);
+  // snowy back
+  g.ellipsoid(0.1, 1.38, 0.35, 0.6, 0.16, 0.75, 9, 5, [0.72, 0.8, 0.93]);
+}
+
+// ---------- helpers ----------
+function emitRate(key, rate, dt, fn) {
+  const acc = (Game.acc[key] || 0) + rate * dt;
+  let n = Math.floor(acc);
+  Game.acc[key] = acc - n;
+  if (n > 40) n = 40;
+  while (n-- > 0) fn();
+}
+function nearFactor(p, headPos, scale) {
+  const dx = p[0] - headPos[0], dy = p[1] - headPos[1], dz = p[2] - headPos[2];
+  return 1 / (1 + (dx * dx + dy * dy + dz * dz) / (scale || 30));
+}
+function raveBeat() {
+  let tm = Game.time;
+  const sfx = Game.sfx;
+  if (sfx && sfx.ready && sfx.musicSrc) tm = sfx.ctx.currentTime - sfx.musicStart;
+  const beats = tm * 126 / 60;
+  const phase = beats - Math.floor(beats);
+  const pulse = Math.pow(1 - phase, 2.4);
+  const bar = Math.floor(beats / 4) % 3;
+  const cols = [[1.0, 0.25, 0.8], [0.2, 0.85, 1.0], [1.0, 0.8, 0.22]];
+  return { phase, pulse, col: mixC(cols[bar], cols[(bar + 1) % 3], 0.25 + 0.55 * phase) };
+}
+
+// ---------- shared state ----------
+const Game = {
+  ready: false, time: 0, hands: [], objs: [], acc: {}, renderer: null, sfx: null, gl: null,
+  fire: { fuel: 2, strength: 0 },
+  kettle: { boil: 0, water: 1, onStove: false, tip: 0, pour: 0 },
+  cup: { fill: 0, underFilter: false, sipT: 0, sipCd: 0, tilt: 0 },
+  flash: { on: false }, gem: { placed: 0 },
+  yeti: { wake: 0, state: 'sleep', t: 0, eyeTint: [0.22, 0.32, 0.55], eyeAmt: 0.5, lit: false },
+  zombie: { pos: null, yaw: 0, t: 0, wp: 0, bob: 0, sway: 0, lean: 0.2 },
+  fw: { active: false, showT: 0, nextT: 0, ring: 0, rockets: [], bursts: [] },
+  death: { state: 'alive', t: 0, cause: 'yeti' },
+  zone: 'outdoor', env: null, envCur: null, lightsOut: [], warmFlash: 0, shake: 0, headPos: [0, 1.65, 0], viewCtx: null,
+  catching: false, gemSpark: 0,
+};
+
+// ---------- per-frame game update ----------
+Game.update = function (dt, ctx) {
+  if (!Game.ready) return;
+  Game.time += dt;
+  const head = ctx.headPos, sfx = Game.sfx;
+  Game.headPos = head; Game.headFwd = ctx.headFwd;
+  // zone + env
+  const zone = zoneAt(ctx.rigPos[0], ctx.rigPos[2]);
+  Game.zone = zone;
+  const tgt = ENV[zone];
+  const ec = Game.envCur, k = 1 - Math.exp(-3.2 * dt);
+  for (const key of ['ambSky', 'ambGround', 'sunCol', 'fogColor', 'sunDir', 'fog']) {
+    const a = ec[key], b = tgt[key];
+    for (let i = 0; i < a.length; i++) a[i] = lerp(a[i], b[i], k);
+  }
+  updateFire(dt, head);
+  updateObjects(dt, ctx);
+  updateYeti(dt, ctx);
+  updateZombie(dt, ctx);
+  updateFireworks(dt, ctx);
+  Game.glow.update(dt);
+  // weather
+  const gust = sfx && sfx.ready ? sfx.gust : (0.5 + 0.5 * Math.sin(Game.time * 0.6));
+  const outdoor = zone === 'outdoor';
+  const windStr = outdoor ? 1 : (zone === 'lodge' || zone === 'rave') ? 0.25 : 0.6;
+  Game.snow.update(dt, ctx.headPos[0], ctx.headPos[2], -1.6 * (0.5 + gust) * windStr * 1.4, 0.9 * (0.4 + gust) * windStr * 1.2, Game.time, 0.35 + 0.65 * (outdoor ? 1 : 0.15));
+  updateEnvOut(dt, zone, gust);
+  updateAudio(dt, ctx, zone, gust);
+  updateStories(dt, ctx);
+  updateLights();
+  updateDeath(dt, ctx);
+  if (Game.warmFlash > 0) Game.warmFlash = Math.max(0, Game.warmFlash - dt * 0.9);
+};
+
+function updateEnvOut(dt, zone, gust) {
+  const ec = Game.envCur, e = Game.env;
+  e.ambSky = ec.ambSky; e.ambGround = ec.ambGround; e.sunDir = ec.sunDir; e.sunCol = ec.sunCol;
+  e.fogColor = ec.fogColor;
+  const g = zone === 'outdoor' ? (0.4 + 0.6 * gust) : 0;
+  e.fog[0] = ec.fog[0]; e.fog[1] = ec.fog[1] - g * 12; e.fog[2] = Math.min(1, ec.fog[2] + g * 0.08);
+}
+function fireFlicker() {
+  const t = Game.time;
+  return 0.86 + 0.09 * Math.sin(t * 12.7) + 0.05 * Math.sin(t * 27.1 + 1.3) + 0.06 * Math.sin(t * 5.3 + 0.4);
+}
+function updateFire(dt, head) {
+  const F = Game.fire;
+  F.fuel = Math.max(0, F.fuel - dt / 95);
+  const st = clamp(F.fuel / 2.1, 0, 1.25);
+  F.strength = st;
+  if (st > 0.02) {
+    const flick = fireFlicker();
+    emitRate('flame', 26 + 58 * st, dt, () => {
+      const col = pick([[1.0, 0.56, 0.15], [1.0, 0.76, 0.26], [1.0, 0.36, 0.08], [1.0, 0.66, 0.2]]);
+      Game.glow.spawn(rand(-0.24, 0.24), rand(0.5, 0.72), -4.5 + rand(-0.17, 0.17), rand(-0.1, 0.1), rand(0.55, 1.15) * (0.6 + st * 0.7), rand(-0.07, 0.07), rand(0.35, 0.85), rand(0.075, 0.14) * (0.55 + 0.5 * st), 0.012, col, 0.5, -0.3, 0.7);
+    });
+    emitRate('spark', 2.5 + 9 * st, dt, () => {
+      const a = rand(0, TAU);
+      Game.glow.spawn(rand(-0.18, 0.18), rand(0.6, 0.9), -4.5 + rand(-0.12, 0.12), Math.cos(a) * rand(0.1, 0.6), rand(0.8, 2.2), Math.sin(a) * rand(0.1, 0.5), rand(0.7, 1.7), rand(0.02, 0.032), 0.006, [1.0, 0.62 + rand(0, 0.2), 0.22], 1.0, 0.55, 0.5);
+    });
+    emitRate('smoke', 2 + 4 * st, dt, () => {
+      Game.glow.spawn(rand(-0.15, 0.15), rand(1.15, 1.35), -4.5 + rand(-0.1, 0.1), rand(-0.08, 0.08), rand(0.45, 0.8), rand(-0.05, 0.05), rand(1.6, 2.6), 0.16, 0.5, [0.3, 0.27, 0.25], 0.075, -0.05, 0.5);
+    });
+  }
+}
+function objC(o) { o.c = [o.pos[0] + o.pickOff[0], o.pos[1] + o.pickOff[1], o.pos[2] + o.pickOff[2]]; }
+function setHeldModel(o, hand) {
+  const H = hand.mat;
+  let m = M4.mul(H, M4.translation(o.off[0], o.off[1], o.off[2]));
+  if (o.kind === 'kettle') { m = M4.mul(m, M4.translation(0, 0.04, 0)); m = M4.mul(m, M4.rotZ(-Game.kettle.tip)); }
+  else if (o.kind === 'cup') { m = M4.mul(m, M4.rotX(-Game.cup.tilt)); }
+  o.model = m;
+  o.pos = M4.pos(m);
+  o.c = M4.point(m, o.pickOff);
+}
+function restModel(o) {
+  if (o.kind === 'log' && o.respawnT > 0) return;
+  const m = M4.mul(M4.translation(o.pos[0], o.pos[1], o.pos[2]), M4.rotY(o.yaw));
+  o.model = m; objC(o);
+}
+function dropToFloor(o, hand) {
+  let x = clamp(hand.pos[0], -25.5, 25.5), z = clamp(hand.pos[2], -12.5, 50);
+  if (!(x > -0.5 && x < 4.5)) z = Math.min(z, 36.5);
+  if (collideHits(x, z, 0.12)) { x = hand.pos[0]; z = hand.pos[2]; }
+  const fy = floorYAt(x, z);
+  o.pos = [x, fy + (o.lift || 0) + 0.01, z];
+  o.yaw = rand(0, TAU) * 0.2 + (hand.yaw || 0);
+}
+function updateObjects(dt, ctx) {
+  const K = Game.kettle, C = Game.cup, F = Game.flash, Gm = Game.gem, head = ctx.headPos;
+  // held model transforms
+  for (const h of Game.hands) { if (h.held) setHeldModel(h.held, h); }
+  // respawn logs
+  for (const o of Game.logObjs) {
+    if (o.respawnT > 0) { o.respawnT -= dt; if (o.respawnT <= 0) { o.active = true; o.pos = o.home.slice(); o.yaw = o.homeYaw; o.enabled = true; } }
+    if (!o.held && o.active) restModel(o);
+  }
+  for (const o of [Game.kettleObj, Game.cupObj, Game.flashObj, Game.gemObj]) if (!o.held) restModel(o);
+  // --- kettle ---
+  const ko = Game.kettleObj, kModel = ko.model;
+  if (K.onStove && !ko.held && Game.fire.fuel > 0 && K.water > 0) {
+    K.boil = Math.min(1, K.boil + dt / 11 * (0.62 + 0.5 * Game.fire.strength));
+  } else if (K.onStove && !ko.held && K.water > 0) {
+    K.boil = Math.min(1, K.boil + dt / 45 * 0.25); // warm stove keeps it creeping
+  } else {
+    K.boil = Math.max(0, K.boil - dt / 38);
+  }
+  const whistling = smoothstep(0.82, 1.0, K.boil) * (K.water > 0.01 ? 1 : 0);
+  const spout = M4.point(kModel, KETTLE_SPOUT);
+  // steam from spout when boiling
+  if (whistling > 0.02) {
+    emitRate('ksteam', 26 * whistling, dt, () => {
+      Game.glow.spawn(spout[0] + rand(-0.015, 0.015), spout[1], spout[2] + rand(-0.015, 0.015), rand(-0.08, 0.08) + 0.12, rand(0.4, 0.85), rand(-0.08, 0.08), rand(0.9, 1.5), 0.035, 0.17, [0.82, 0.88, 0.98], 0.32, -0.2, 0.9);
+    });
+  }
+  // pour check
+  let pouring = false, cupFilling = false;
+  const slot = L.filterSlot;
+  if (ko.held && K.water > 0 && K.boil > 0.45) {
+    const dx = spout[0] - slot[0], dz = spout[2] - slot[2];
+    if (dx * dx + dz * dz < 0.24 * 0.24 && spout[1] > slot[1] + 0.16 && spout[1] < slot[1] + 0.85) {
+      pouring = true;
+      K.water = Math.max(0, K.water - dt / 3.4);
+      const co = Game.cupObj;
+      if (co.underFilter && !co.held) { C.fill = Math.min(1, C.fill + dt / 3.4); cupFilling = true; }
+      emitRate('pour', 46, dt, () => {
+        const cc = cupFilling ? [0.5, 0.34, 0.2] : [0.72, 0.82, 0.95];
+        Game.glow.spawn(spout[0] + rand(-0.012, 0.012), spout[1] - 0.01, spout[2] + rand(-0.012, 0.012), rand(-0.04, 0.04), -1.35, rand(-0.04, 0.04), 0.2, 0.02, 0.012, cc, 0.75, 3.2, 0.1);
+      });
+      emitRate('psteam', 10, dt, () => {
+        Game.glow.spawn(slot[0] + rand(-0.05, 0.05), slot[1] + 0.09, slot[2] + rand(-0.05, 0.05), rand(-0.1, 0.1), rand(0.3, 0.6), rand(-0.1, 0.1), rand(0.8, 1.4), 0.03, 0.15, [0.82, 0.86, 0.95], 0.22, -0.1, 0.8);
+      });
+      if (K.water <= 0.001) { K.water = 0; K.boil = 0; }
+    }
+  }
+  K.pour = pouring ? 1 : 0;
+  K.tip = damp(K.tip, pouring ? 1.05 : 0, 10, dt);
+  // --- cup ---
+  const co = Game.cupObj, cModel = co.model, rim = M4.point(cModel, CUP_RIM);
+  C.sipCd = Math.max(0, C.sipCd - dt);
+  const dxh = rim[0] - head[0], dyh = rim[1] - head[1], dzh = rim[2] - head[2];
+  const nearHead = co.held && C.fill > 0.001 && (dxh * dxh + dyh * dyh + dzh * dzh) < 0.3 * 0.3 && Game.death.state === 'alive';
+  if (nearHead && C.sipCd <= 0) {
+    C.sipT += dt;
+    if (C.sipT >= 0.75) { C.sipT = 0; C.sipCd = 0.9; C.fill = Math.max(0, C.fill - 0.2); Game.sfx.slurp(); Game.warmFlash = 0.85; if (C.fill < 0.015) C.fill = 0; }
+  } else { C.sipT = Math.max(0, C.sipT - dt * 2); if (!nearHead) { /* reset partial sip slowly */ if (C.sipT <= 0) C.sipT = 0; } }
+  const sipping = nearHead && C.sipT > 0.05;
+  C.tilt = damp(C.tilt, sipping ? 0.95 : 0, 8, dt);
+  // cup steam
+  if (C.fill > 0.02) {
+    emitRate('csteam', 4 + 5 * C.fill, dt, () => {
+      Game.glow.spawn(rim[0] + rand(-0.03, 0.03), rim[1] + 0.01, rim[2] + rand(-0.03, 0.03), rand(-0.06, 0.06), rand(0.22, 0.45), rand(-0.06, 0.06), rand(0.9, 1.5), 0.025, 0.11, [0.85, 0.88, 0.96], 0.22 + 0.15 * C.fill, -0.2, 0.8);
+    });
+  }
+  // hot tub steam
+  if (Math.hypot(head[0] - L.hotTub[0], head[2] - L.hotTub[2]) < 30) {
+    emitRate('tubsteam', 13, dt, () => {
+      const a = rand(0, TAU), r = Math.sqrt(Math.random()) * 1.35;
+      Game.glow.spawn(L.hotTub[0] + Math.cos(a) * r, 0.9, L.hotTub[2] + Math.sin(a) * r, rand(-0.12, 0.12), rand(0.3, 0.62), rand(-0.12, 0.12), rand(1.4, 2.7), rand(0.07, 0.11), rand(0.24, 0.36), [0.72, 0.84, 0.95], 0.15, -0.08, 0.55);
+    });
+  }
+  // --- flashlight ---
+  const fo = Game.flashObj;
+  F.on = !!fo.held && Game.death.state === 'alive';
+  Game.env.spotOn = F.on ? 1 : 0;
+  // --- gem ---
+  if (Gm.placed) { Game.gemObj.yaw += dt * 0.9; Game.gemObj.pos[1] = L.standTop[1] + 0.03 + Math.sin(Game.time * 2) * 0.025; }
+};
+const _spotState = { pos: [0, 0, 0], dir: [0, 0, -1], right: [1, 0, 0] };
+Game.getSpot = function () {
+  const fo = Game.flashObj;
+  if (!fo.held) return _spotState;
+  const h = fo.held;
+  _spotState.pos = V.add(h.rayO, V.scale(h.rayD, 0.1));
+  _spotState.dir = h.rayD;
+  _spotState.right = h.right;
+  return _spotState;
+};
+
+// ---------- input actions ----------
+Game.pick = function (hand) {
+  let best = null, bestT = 4.3;
+  for (const o of Game.objs) {
+    if (!o.enabled || o.held || !o.active) continue;
+    const t = raySphere(hand.rayO, hand.rayD, o.c, o.pickR);
+    if (t >= 0 && t < bestT) { bestT = t; best = o; }
+  }
+  return { obj: best, t: best ? bestT : 4.3 };
+};
+Game.onTriggerDown = function (hand) {
+  if (Game.death.state !== 'alive') return;
+  const hit = Game.pick(hand);
+  if (hit.obj && !hand.held) {
+    const o = hit.obj;
+    o.held = hand; hand.held = o;
+    o.onGrab = true;
+    if (o.kind === 'kettle') { Game.kettle.onStove = false; if (hand.grip !== undefined) hand.yaw = hand.yaw || 0; }
+    else if (o.kind === 'cup') Game.cup.underFilter = false;
+    else if (o.kind === 'gem') o.yaw = 0;
+    Game.sfx.grab();
+  }
+};
+Game.onTriggerUp = function (hand) {
+  const o = hand.held; if (!o) return;
+  hand.held = null; o.held = null;
+  if (Game.death.state !== 'alive') { dropToFloor(o, hand); if (o.kind === 'kettle') Game.kettle.onStove = false; if (o.kind === 'cup') Game.cup.underFilter = false; return; }
+  const hp = hand.pos;
+  if (o.kind === 'log') {
+    const fire = L.fire, dx = hp[0] - fire[0], dz = hp[2] - fire[2];
+    if (dx * dx + dz * dz < 1.2 * 1.2 && hp[1] > 0.1 && hp[1] < 2.1) {
+      Game.fire.fuel = Math.min(6, Game.fire.fuel + 1);
+      Game.sfx.placeLog();
+      for (let i = 0; i < 26; i++) { const a = rand(0, TAU); Game.glow.spawn(fire[0] + rand(-0.2, 0.2), 0.7 + rand(0, 0.3), fire[2] + rand(-0.15, 0.15), Math.cos(a) * rand(0.4, 1.8), rand(0.8, 2.8), Math.sin(a) * rand(0.3, 1.2), rand(0.5, 1.2), rand(0.02, 0.04), 0.006, [1.0, 0.62, 0.22], 1.0, 1.2, 0.6); }
+      o.active = false; o.enabled = false; o.respawnT = 2.2; o.pos = o.home.slice(); o.yaw = o.homeYaw;
+      return;
+    }
+    dropToFloor(o, hand); Game.sfx.drop(); return;
+  }
+  if (o.kind === 'kettle') {
+    const B = L.burner, dx = hp[0] - B[0], dz = hp[2] - B[2];
+    if (dx * dx + dz * dz < 0.4 * 0.4 && hp[1] > 0.8 && hp[1] < 1.6) {
+      o.pos = [B[0], 0.993, B[2]]; o.yaw = 0; Game.kettle.onStove = true; Game.sfx.clunk(); return;
+    }
+    dropToFloor(o, hand); Game.kettle.onStove = false; Game.sfx.drop(); return;
+  }
+  if (o.kind === 'cup') {
+    const S = L.filterSlot, dx = hp[0] - S[0], dz = hp[2] - S[2];
+    if (dx * dx + dz * dz < 0.3 * 0.3 && hp[1] > 0.85 && hp[1] < 1.5) {
+      o.pos = [S[0], S[1], S[2]]; o.yaw = 0.5; Game.cup.underFilter = true; Game.sfx.clunk(); return;
+    }
+    dropToFloor(o, hand); Game.cup.underFilter = false; Game.sfx.drop(); return;
+  }
+  if (o.kind === 'flash') { dropToFloor(o, hand); Game.flash.on = false; Game.sfx.drop(); return; }
+  if (o.kind === 'gem') {
+    const S = L.standTop, d = V.dist(hp, S);
+    if (d < 0.55 && !Game.gem.placed) {
+      o.pos = [S[0], S[1] + 0.03, S[2]]; o.yaw = 0; o.enabled = false; o.model = M4.mul(M4.translation(o.pos[0], o.pos[1], o.pos[2]), M4.rotY(0));
+      Game.gem.placed = 1; startFireworks(); return;
+    }
+    dropToFloor(o, hand); Game.sfx.drop(); return;
+  }
+};
+
+// ---------- yeti ----------
+function updateYeti(dt, ctx) {
+  const Y = Game.yeti, [yx, , yz] = L.yeti;
+  const dx0 = 2 - yx, dz0 = 43.5 - yz, yaw = yawTo(dx0, dz0);
+  const br = 1 + (Y.state === 'sleep' ? 0.035 * Math.sin(Game.time * 1.35) : 0);
+  let m = M4.mul(M4.translation(yx, 0, yz), M4.rotY(yaw));
+  m = M4.mul(m, M4.scaling(1, br, 1 + 0.012 * Math.sin(Game.time * 1.35)));
+  if (Y.state === 'waking') {
+    const t = Y.t;
+    m = M4.mul(m, M4.rotZ(Math.sin(t * 38) * 0.025 * Math.min(1, t)));
+    m = M4.mul(m, M4.translation(0, Math.min(0.35, t * 0.3), -Math.min(0.5, t * 0.5)));
+  }
+  Y.model = m;
+  const eye = M4.point(m, [0, 1.04, -1.23]);
+  Y.eye = eye;
+  const spot = Game.getSpot();
+  if (Y.state === 'sleep' && Game.death.state === 'alive') {
+    let lit = false;
+    if (Game.env.spotOn) {
+      const to = V.sub(eye, spot.pos), d = V.len(to);
+      if (d < 15) {
+        const cosA = V.dot(V.scale(to, 1 / (d || 1)), spot.dir);
+        if (cosA > 0.966) { Y.wake += dt * (0.62 + 0.85 * (1 - d / 15)); lit = true; }
+      }
+    }
+    if (!lit) Y.wake = Math.max(0, Y.wake - dt * 0.32);
+    if (Y.wake >= 1) { Y.state = 'waking'; Y.t = 0; Game.sfx.roar(); }
+    Y.lit = lit;
+  } else if (Y.state === 'waking') {
+    Y.t += dt;
+    if (Y.t > 1.55) { Y.state = 'sleep'; Y.t = 0; kill('yeti'); }
+  }
+  Y.eyeTint = Y.state === 'waking' ? [1.0, 0.1, 0.05] : mixC([0.22, 0.32, 0.55], [1.0, 0.35, 0.1], clamp(Y.wake * 1.2, 0, 1));
+  Y.eyeAmt = Y.state === 'waking' ? 2.2 : 0.55 + 0.9 * Y.wake + (Y.lit ? 0.35 : 0.12 * Math.sin(Game.time * 1.7));
+}
+
+// ---------- zombie ----------
+function updateZombie(dt, ctx) {
+  const Z = Game.zombie, p = ctx.rigPos;
+  if (!Z.pos) { Z.pos = [L.zombieSpawn[0], 0, L.zombieSpawn[2]]; Z.wp = 0; }
+  Z.t += dt;
+  const zone = Game.zone;
+  const outside = zone === 'outdoor' || zone === 'cave';
+  const dpx = p[0] - Z.pos[0], dpz = p[2] - Z.pos[2], dp = Math.hypot(dpx, dpz);
+  let tx, tz, speed = 0.95;
+  if (outside && dp < 15 && Game.death.state === 'alive') {
+    tx = p[0]; tz = p[2]; speed = 1.5;
+    if (dp < 6) speed = 1.85; // closes in, but sprinting (5.2 m/s) still beats him
+  } else {
+    const wp = ZOMBIE_WP[Z.wp];
+    const dwx = wp[0] - Z.pos[0], dwz = wp[1] - Z.pos[2];
+    if (dwx * dwx + dwz * dwz < 0.8 * 0.8) Z.wp = (Z.wp + 1) % ZOMBIE_WP.length;
+    tx = wp[0]; tz = wp[1];
+  }
+  const dx = tx - Z.pos[0], dz = tz - Z.pos[2], dl = Math.hypot(dx, dz) || 1;
+  if (dl > 0.25) {
+    slideMove(Z.pos, (dx / dl) * speed * dt, (dz / dl) * speed * dt, 0.36, false);
+    Z.yaw = Z.yaw + angleDiff(Z.yaw, yawTo(dx / dl, dz / dl)) * Math.min(1, dt * 5);
+  }
+  Z.bob = Math.abs(Math.sin(Z.t * 3.4)) * 0.07;
+  Z.sway = Math.sin(Z.t * 1.7) * 0.13;
+  Z.lean = 0.2 + Math.sin(Z.t * 2.3) * 0.05;
+  // catch
+  if (Game.death.state === 'alive' && outside) {
+    const dd = Math.hypot(p[0] - Z.pos[0], p[2] - Z.pos[2]);
+    if (dd < 1.0 && p[1] < 0.9) kill('zombie');
+  }
+}
+function angleDiff(a, b) { let d = (b - a) % TAU; if (d > PI) d -= TAU; if (d < -PI) d += TAU; return d; }
+
+// ---------- fireworks ----------
+function startFireworks() {
+  const fw = Game.fw;
+  fw.active = true; fw.showT = 0; fw.nextT = 0.05; fw.ring = 0; fw.rockets = []; fw.bursts = []; fw.foreverT = 4;
+  Game.sfx.chime(); Game.sfx.whooshBig();
+  Game.warmFlash = 0.4;
+}
+function launchRocket(big) {
+  const fw = Game.fw, a = (fw.ring / 10) * TAU + 0.31;
+  fw.ring++;
+  const ox = Math.cos(a), oz = Math.sin(a);
+  const x = L.statue[0] + ox * 4.7, z = L.statue[2] + oz * 4.7;
+  const out = rand(0.6, 2.6);
+  const col = PALETTE_FW[(Math.random() * PALETTE_FW.length) | 0];
+  fw.rockets.push({ p: [x, 0.55, z], v: [ox * out + rand(-0.5, 0.5), rand(21, 29) * (big ? 1.1 : 1), oz * out + rand(-0.5, 0.5)], t: 0, ttl: rand(1.15, 1.75), col, big: !!big, sec: pick([[1, 0.5, 0.2], [0.6, 0.85, 1.0], [1, 1, 0.8]]) });
+  Game.sfx.launch();
+}
+function burstRocket(r) {
+  const fw = Game.fw, p = r.p, col = r.col, sec = r.sec;
+  const n = r.big ? 120 : 72;
+  // core flash
+  for (let i = 0; i < 6; i++) Game.glow.spawn(p[0], p[1], p[2], rand(-0.5, 0.5), rand(-0.5, 0.5), rand(-0.5, 0.5), rand(0.12, 0.22), 0.75, 0.1, [1, 0.96, 0.86], 1.0, 0, 0.5);
+  for (let i = 0; i < n; i++) {
+    const u = rand(-1, 1), a = rand(0, TAU), s = Math.sqrt(1 - u * u), c = (i % 3 === 0) ? sec : col;
+    const sp = rand(4.5, 9.5) * (r.big ? 1.15 : 1);
+    Game.glow.spawn(p[0], p[1], p[2], s * Math.cos(a) * sp, u * sp, s * Math.sin(a) * sp, rand(1.1, 2.0), rand(0.15, 0.24), 0.03, c, 1.0, 2.4, 0.62);
+  }
+  // glitter
+  for (let i = 0; i < 26; i++) {
+    const u = rand(-1, 1), a = rand(0, TAU), s = Math.sqrt(1 - u * u), sp = rand(1, 4);
+    Game.glow.spawn(p[0], p[1], p[2], s * Math.cos(a) * sp, u * sp, s * Math.sin(a) * sp, rand(1.6, 2.6), 0.055, 0.02, [1, 0.95, 0.8], 0.9, 1.4, 0.5);
+  }
+  fw.bursts.push({ p: p.slice(), col: col.slice(), t: 0, life: 1.25, power: r.big ? 1.3 : 1.0 });
+  if (fw.bursts.length > 6) fw.bursts.shift();
+  const d = V.dist(p, Game.headPos);
+  Game.sfx.boom(clamp(1.25 - d / 170, 0.4, 1.15), 0, d / 343);
+  if (Game.headPos[2] > 5) Game.shake = Math.min(0.5, Game.shake + 0.12);
+}
+function updateFireworks(dt, ctx) {
+  const fw = Game.fw;
+  if (fw.active) {
+    fw.showT += dt;
+    const showing = fw.showT < 62;
+    fw.nextT -= dt;
+    if (fw.nextT <= 0) {
+      if (showing) {
+        const finale = fw.showT > 52;
+        const n = finale ? (Math.random() < 0.55 ? 2 : 3) : 1;
+        for (let i = 0; i < n; i++) launchRocket(finale);
+        fw.nextT = finale ? rand(0.16, 0.3) : rand(0.34, 0.72);
+      } else {
+        launchRocket(true); fw.nextT = rand(6, 10);
+      }
+      if (showing && fw.showT < 1) fw.nextT = rand(0.2, 0.5);
+    }
+  }
+  for (let i = fw.rockets.length - 1; i >= 0; i--) {
+    const r = fw.rockets[i];
+    r.t += dt; r.v[1] -= 3.5 * dt;
+    r.p[0] += r.v[0] * dt; r.p[1] += r.v[1] * dt; r.p[2] += r.v[2] * dt;
+    // trail
+    emitRate('rtrail', 110, dt, () => {
+      Game.glow.spawn(r.p[0] + rand(-0.06, 0.06), r.p[1] + rand(-0.1, 0.0), r.p[2] + rand(-0.06, 0.06), rand(-0.5, 0.5), rand(-1.5, -0.2), rand(-0.5, 0.5), rand(0.35, 0.8), 0.1, 0.02, [1.0, 0.72, 0.32], 0.8, 0.6, 0.5);
+    });
+    Game.glow.spawn(r.p[0], r.p[1], r.p[2], 0, 0, 0, 0.06, 0.22, 0.12, [1.0, 0.92, 0.7], 1.0, 0, 0);
+    if (r.t >= r.ttl || r.v[1] <= 0) { burstRocket(r); fw.rockets.splice(i, 1); }
+  }
+  for (let i = fw.bursts.length - 1; i >= 0; i--) { fw.bursts[i].t += dt; if (fw.bursts[i].t > fw.bursts[i].life) fw.bursts.splice(i, 1); }
+  if (Game.shake > 0) Game.shake = Math.max(0, Game.shake - dt * 0.9);
+  const sparkle = Game.gem.placed ? 0.5 + 0.5 * Math.sin(Game.time * 3.1) : 0;
+  Game.gemSpark = sparkle;
+};
+
+// ---------- lights ----------
+function updateLights() {
+  const t = Game.time, zone = Game.zone, head = Game.headPos;
+  const Lc = [];
+  const add = (p, c, r, bias) => Lc.push({ p, c, r, bias, d: Math.hypot(p[0] - head[0], p[1] - head[1], p[2] - head[2]) });
+  const fl = fireFlicker(), fst = Game.fire.strength;
+  add([0, 0.95, -4.3], [1.0 * fl * (0.35 + 2.3 * fst), 0.47 * fl * (0.3 + 2.3 * fst), 0.16 * fl * (0.3 + 2.3 * fst)], 6.5 + 5 * fst, 8);
+  add([4.2, 2.45, -2.6], [1.0, 0.63, 0.3], 7, 4);
+  add([0, 2.3, 6.9], [1.0, 0.6, 0.28], 8, 4);
+  add([-11, 1.15, 15], [0.3, 0.72, 0.82], 8.5, 5);
+  add([10.2, 2.0, 13.0], [1.0, 0.64, 0.3], 9, 4);
+  add([-13.1, 2.0, 9.9], [1.0, 0.6, 0.28], 8.5, 4);
+  const cf = 0.86 + 0.09 * Math.sin(t * 10.7) + 0.06 * Math.sin(t * 21.3 + 1);
+  add([-12, 1.1, 27], [1.0 * cf, 0.52 * cf, 0.2 * cf], 7.5, 6);
+  add([0, 2.8, 21], [0.2 + 0.12 * (Game.gemSpark || 0), 0.38, 0.68], 7.5, 4);
+  // rave lights
+  const beat = raveBeat();
+  const cols = [[1.0, 0.2, 0.78], [0.2, 0.85, 1.0], [1.0, 0.8, 0.2]];
+  const bi = Math.floor((Game.time * 126 / 60) / 2) % 3;
+  const rc = mixC(cols[bi], cols[(bi + 1) % 3], 0.5 + 0.5 * Math.sin(Game.time * 0.9));
+  const rp = [[13.2, 3.3, 21.3], [16.8, 3.5, 28.8], [12.3, 2.4, 26.3]];
+  for (let i = 0; i < 3; i++) {
+    const k = (0.35 + 2.1 * beat.pulse) * (i === 2 ? 0.8 + 0.4 * Math.sin(t * 3 + 1) : 1);
+    add(rp[i], [rc[0] * k, rc[1] * k, rc[2] * k], 12, 16);
+  }
+  // firework flashes (latest 2)
+  const bs = Game.fw.bursts;
+  for (let i = Math.max(0, bs.length - 2); i < bs.length; i++) {
+    const b = bs[i], k = clamp(1 - b.t / b.life, 0, 1), inten = 3.2 * b.power * (0.25 + k * k * 2.2) * (b.t < 0.06 ? 1.6 : 1);
+    add(b.p, [b.col[0] * inten, b.col[1] * inten, b.col[2] * inten], 42, 80);
+  }
+  // shader has 12 light slots: keep the most relevant ones
+  Lc.sort((a, b) => (b.bias - b.d * 0.35) - (a.bias - a.d * 0.35));
+  Game.lightsOut = Lc.slice(0, 12);
+}
+
+// ---------- stories ----------
+function updateStories(dt, ctx) {
+  const t = ctx.time;
+  for (const tl of World.tellers) {
+    const d = V.dist(tl.head, ctx.headPos);
+    const show = d < 5.2 && !Game.catching && Game.death.state === 'alive' && Game.zone !== 'cave';
+    if (show) {
+      tl.timer -= dt;
+      if (tl.timer <= 0) {
+        tl.idx = (tl.idx + 1) % tl.lines.length; tl.timer = 8.5;
+        const cv = makeSpeechCanvas(tl.name, tl.lines[tl.idx]);
+        if (tl.tex) Game.renderer.deleteTexture(tl.tex);
+        tl.tex = Game.renderer.makeTexture(cv);
+        tl.h = tl.w * cv.height / cv.width;
+      }
+      tl.alpha = damp(tl.alpha, 1, 6, dt);
+    } else { tl.alpha = damp(tl.alpha, 0, 8, dt); tl.timer = Math.min(tl.timer, 0.6); if (tl.alpha < 0.02) tl.timer = 0; }
+    if (tl.alpha > 0.02 && tl.tex) {
+      const dx = ctx.headPos[0] - tl.head[0], dz = ctx.headPos[2] - tl.head[2];
+      const l = Math.hypot(dx, dz) || 1, rx = dz / l, rz = -dx / l;
+      const w = tl.w, h = tl.h, cx = tl.head[0], cy = tl.head[1] + 0.38 + h * 0.5, cz = tl.head[2];
+      const f = tl.alpha * clamp((5.4 - d) / 1.2, 0, 1);
+      tl.model = new Float32Array([rx * w, 0, rz * w, 0, 0, h, 0, 0, dx / l, 0, dz / l, 0, cx, cy, cz, 1]);
+      tl.alphaDraw = f;
+    } else tl.alphaDraw = 0;
+  }
+}
+
+// ---------- audio state ----------
+function updateAudio(dt, ctx, zone, gust) {
+  const sfx = Game.sfx; if (!sfx || !sfx.ready) return;
+  const st = sfx.state, head = ctx.headPos;
+  const outdoor = zone === 'outdoor';
+  st.wind = outdoor ? 1 : zone === 'lodge' ? 0.1 : zone === 'rave' ? 0.06 : zone === 'igloo' ? 0.32 : 0.38;
+  st.fire = clamp(Game.fire.strength, 0, 1);
+  st.fireNear = zone === 'lodge' ? nearFactor([0, 0.8, -4.4], head, 28) : nearFactor([0, 0.8, -4.4], head, 90) * 0.5;
+  const kp = M4.point(Game.kettleObj.model, KETTLE_SPOUT);
+  const kd = V.dist(kp, head);
+  st.kettle = smoothstep(0.82, 1.0, Game.kettle.boil) * (Game.kettle.water > 0.01 ? 1 : 0);
+  st.kettleNear = clamp(1.15 / (1 + kd * kd * 0.08), 0, 1);
+  st.pour = Game.kettle.pour;
+  st.brew = Game.kettle.onStove ? clamp(Game.kettle.boil * 1.2, 0, 1) * clamp(1 / (1 + kd * kd * 0.05), 0, 1) : 0;
+  const zp = Game.zombie.pos;
+  const dz = zp ? Math.hypot(zp[0] - head[0], zp[2] - head[2]) : 99;
+  st.zombieNear = clamp(1 - dz / 17, 0, 1) * (zone === 'lodge' ? 0.2 : 1);
+  // rave
+  const F = L.fuselage;
+  const inside = zone === 'rave';
+  const dc = Math.hypot(ctx.rigPos[0] - F.x, ctx.rigPos[2] - 26);
+  let far = clamp(1 - (dc - 3.5) / 27, 0, 1); far = far * far * 0.72;
+  st.raveIn = inside ? 1 : (zone === 'lodge' || zone === 'igloo' || zone === 'cave') ? 0 : 0;
+  st.raveFar = inside ? 0 : far;
+}
+
+// ---------- death & reset ----------
+function kill(cause) {
+  const D = Game.death;
+  if (D.state !== 'alive') return;
+  D.state = 'dying'; D.t = 0; D.cause = cause; D.tex = Game.deathTex[cause]; D.shown = false;
+  const ctxv = Game.viewCtx;
+  D.fwd = ctxv.headFwd.slice(); D.pos = V.add(ctxv.headPos, V.scale(ctxv.headFwd, 1.5));
+  D.right = ctxv.headRight.slice(); D.up = ctxv.headUp.slice();
+  Game.sfx.sting(cause);
+  Game.shake = 0.6;
+  // drop whatever is held
+  for (const h of Game.hands) { if (h.held) { const o = h.held; h.held = null; o.held = null; dropToFloor(o, h); if (o.kind === 'kettle') Game.kettle.onStove = false; if (o.kind === 'cup') Game.cup.underFilter = false; } }
+}
+Game.catching = false;
+function updateDeath(dt, ctx) {
+  const D = Game.death;
+  if (D.state === 'alive') return;
+  D.t += dt;
+  if (D.state === 'dying' && D.t > 1.9) {
+    resetWorld();
+    D.state = 'revive'; D.t = 0;
+    if (Game.onRespawn) Game.onRespawn();
+  } else if (D.state === 'revive' && D.t > 1.4) { D.state = 'alive'; D.t = 0; }
+}
+function resetWorld() {
+  const K = Game.kettle, C = Game.cup, F = Game.fire, Y = Game.yeti, Z = Game.zombie, fw = Game.fw;
+  F.fuel = 2;
+  K.boil = 0; K.water = 1; K.onStove = false; K.tip = 0; K.pour = 0;
+  C.fill = 0; C.underFilter = false; C.sipT = 0; C.sipCd = 0; C.tilt = 0;
+  Game.gem.placed = 0;
+  for (const o of Game.objs) {
+    o.held = null; o.enabled = true; o.active = true; o.pos = o.home.slice(); o.yaw = o.homeYaw; o.respawnT = 0;
+    restModel(o);
+  }
+  fw.active = false; fw.rockets = []; fw.bursts = []; fw.showT = 0;
+  Y.state = 'sleep'; Y.wake = 0; Y.t = 0;
+  Z.pos = [L.zombieSpawn[0], 0, L.zombieSpawn[2]]; Z.wp = 0; Z.yaw = 0; Z.t = rand(0, 10);
+  for (const h of Game.hands) h.held = null;
+  for (const tl of World.tellers) { tl.timer = 0; tl.alpha = 0; tl.timer = 0; }
+  Game.warmFlash = 0; Game.shake = 0; Game.acc = {};
+  Game.snow.warm = true;
+}

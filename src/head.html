@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>EMB — Electric Moon Bananas</title>
+<style>
+  html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:#05070d; color:#f3e7d0;
+    font-family: ui-sans-serif, system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; -webkit-user-select:none; user-select:none; }
+  #c { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; }
+  #start { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px;
+    background: radial-gradient(ellipse at 50% 60%, rgba(30,18,10,.72), rgba(4,6,12,.92) 70%); cursor:pointer; z-index:10; text-align:center; }
+  #start h1 { margin:0; font-size: clamp(46px, 11vw, 120px); letter-spacing: .28em; padding-left:.28em; font-weight: 800;
+    color:#ffe9a8; text-shadow: 0 0 18px rgba(255,190,80,.75), 0 0 60px rgba(255,140,40,.45); }
+  #start h2 { margin:0; font-size: clamp(12px, 2.2vw, 20px); letter-spacing: .42em; padding-left:.42em; font-weight: 600;
+    color:#9fe8ff; text-shadow: 0 0 14px rgba(80,200,255,.7); text-transform: uppercase; }
+  #start p { margin: 18px 0 0; font-size: 13px; letter-spacing:.18em; text-transform:uppercase; color: rgba(243,231,208,.6); }
+  #start.hide { display:none; }
+  #vrbtn { position:fixed; right:14px; bottom:14px; z-index:9; display:none; background: rgba(10,14,22,.7); color:#cfe9ff;
+    border:1px solid rgba(150,210,255,.4); border-radius: 20px; padding: 9px 16px; font-size: 12px; letter-spacing:.16em;
+    text-transform: uppercase; cursor:pointer; font-family: inherit; }
+  #vrbtn:hover { background: rgba(30,50,80,.8); }
+  #dot { position:fixed; left:50%; top:50%; width:5px; height:5px; margin:-2.5px 0 0 -2.5px; border-radius:50%; background: rgba(255,245,225,.65);
+    box-shadow: 0 0 6px rgba(0,0,0,.8); z-index:5; pointer-events:none; display:none; }
+  #hint { position:fixed; left:14px; bottom:14px; z-index:5; font-size: 11px; letter-spacing:.14em; color: rgba(243,231,208,.55);
+    text-transform: uppercase; pointer-events:none; transition: opacity 2s; }
+  #hint.fade { opacity: 0; }
+  #err { position:fixed; inset:0; display:none; align-items:center; justify-content:center; padding:30px; text-align:center; z-index:20;
+    background: rgba(5,7,13,.95); color:#ffb0a0; font-size:14px; white-space:pre-wrap; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="dot"></div>
+<div id="hint"></div>
+<button id="vrbtn">Enter VR</button>
+<div id="start">
+  <h1>EMB</h1>
+  <h2>Electric Moon Bananas</h2>
+  <p>high altitude lodge &nbsp;·&nbsp; click or tap to come in from the cold</p>
+</div>
+<div id="err"></div>
+<script>
+'use strict';
+const RAVE_AUDIO_SRC = "__AUDIO_DATA_URI__";
+/*__JS__*/
+</script>
+</body>
+</html>

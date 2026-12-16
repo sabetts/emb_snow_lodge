@@ -1,0 +1,448 @@
+// App bootstrap: player rig, desktop controls, WebXR session + controllers, rendering, UI.
+const App = {
+  started: false, keys: {}, mouseDown: false, dragging: false, lastT: 0, lastDesktopT: 0,
+  hands: null, view: null, idle: false, hintTimer: 0,
+  xr: { active: false, session: null, refSpace: null, layer: null, yOff: 0, last: 0, turnCd: 0 },
+};
+const _lp = new Float32Array(48), _lc = new Float32Array(36), _clear = [0, 0, 0, 1];
+
+function boot() {
+  const canvas = document.getElementById('c');
+  App.canvas = canvas;
+  let renderer;
+  try { renderer = new Renderer(canvas); } catch (e) { showError(e.message || String(e)); return; }
+  App.renderer = renderer;
+  const sfx = new Sfx(); App.sfx = sfx;
+  buildWorldMeshes(renderer);
+  initGame(renderer, sfx);
+  App.rig = { pos: L.spawn.slice(), yaw: L.spawnYaw, pitch: 0, y: 0 };
+  App.rig.pos[1] = 0;
+  App.hands = [{ id: 'left', active: false, held: null, hover: null, prevGrab: false, stickX: 0, stickY: 0, mat: M4.create(), pos: [0, 0, 0], rayO: [0, 0, 0], rayD: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0] },
+  { id: 'right', active: false, held: null, hover: null, prevGrab: false, stickX: 0, stickY: 0, mat: M4.create(), pos: [0, 0, 0], rayO: [0, 0, 0], rayD: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0] }];
+  Game.hands = App.hands;
+  Game.onRespawn = () => {
+    App.rig.pos = L.spawn.slice(); App.rig.pos[1] = 0; App.rig.yaw = L.spawnYaw; App.rig.pitch = 0;
+    App.keys = {}; App.mouseDown = false; App.xr.turnCd = 0.4;
+  };
+  App.view = { eye: [0, 1.66, 3.2], fwd: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0] };
+
+  // UI wiring
+  const startEl = document.getElementById('start'), vrbtn = document.getElementById('vrbtn'), hint = document.getElementById('hint'), dot = document.getElementById('dot');
+  App.ui = { startEl, vrbtn, hint, dot };
+  startEl.addEventListener('click', () => {
+    if (App.started) return;
+    App.started = true; startEl.classList.add('hide');
+    startAudio();
+    dot.style.display = 'block';
+    hint.textContent = 'WASD move · SHIFT sprint · MOUSE look · HOLD CLICK or E to grab';
+    hint.classList.remove('fade');
+    App.hintTimer = setTimeout(() => hint.classList.add('fade'), 11000);
+    canvas.requestPointerLock && canvas.requestPointerLock();
+  });
+  canvas.addEventListener('click', () => {
+    if (!App.started || App.xr.active) return;
+    if (document.pointerLockElement !== canvas && canvas.requestPointerLock) { try { canvas.requestPointerLock(); } catch (e) { } }
+  });
+  document.addEventListener('pointerlockchange', () => { App.locked = document.pointerLockElement === canvas; });
+  document.addEventListener('mousemove', (e) => {
+    if (!App.started || App.xr.active) return;
+    if (App.locked || App.dragging) {
+      App.rig.yaw -= e.movementX * 0.0023; App.rig.pitch = clamp(App.rig.pitch - e.movementY * 0.0023, -1.35, 1.35);
+    }
+  });
+  document.addEventListener('mousedown', (e) => {
+    if (!App.started || App.xr.active || e.target !== canvas) return;
+    if (App.locked) App.mouseDown = true;
+    else { App.dragging = true; canvas.requestPointerLock && canvas.requestPointerLock(); }
+  });
+  document.addEventListener('mouseup', () => { App.mouseDown = false; App.dragging = false; });
+  window.addEventListener('keydown', (e) => {
+    if (!App.started) return;
+    App.keys[e.code] = true;
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+  });
+  window.addEventListener('keyup', (e) => { App.keys[e.code] = false; });
+  window.addEventListener('blur', () => { App.keys = {}; App.mouseDown = false; App.dragging = false; });
+  window.addEventListener('resize', () => { if (!App.xr.active) resizeCanvas(); });
+  resizeCanvas();
+  setupXR(vrbtn);
+  window.__emb = { App, Game, L, World, M4, V };
+  App.lastT = 0; App.lastDesktopT = performance.now();
+  requestAnimationFrame(desktopLoop);
+}
+function showError(msg) {
+  const el = document.getElementById('err'); el.style.display = 'flex'; el.textContent = 'EMB could not open its doors:\n' + msg;
+  document.getElementById('start').classList.add('hide');
+}
+function resizeCanvas() {
+  const c = App.canvas, dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.max(2, Math.floor(window.innerWidth * dpr)), h = Math.max(2, Math.floor(window.innerHeight * dpr));
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+}
+function buildWorldMeshes(renderer) {
+  const m = buildWorld(renderer);
+  App.meshes = m;
+  App.signSprites = World.signs.map(s => ({ sign: s, model: M4.mul(M4.mul(M4.translation(s.pos[0], s.pos[1], s.pos[2]), M4.rotY(s.yaw)), M4.scaling(s.w, s.h, 1)) }));
+}
+function startAudio() {
+  const sfx = App.sfx;
+  sfx.init();
+  if (!sfx.musicLoaded) { sfx.musicLoaded = true; sfx.loadMusic(RAVE_AUDIO_SRC); }
+  if (sfx.ctx && sfx.ctx.state === 'suspended') sfx.ctx.resume();
+}
+
+// ---------- desktop play ----------
+function desktopLoop(t) {
+  requestAnimationFrame(desktopLoop);
+  if (App.xr.active || !App.started) return;
+  const dt = clamp((t - App.lastDesktopT) / 1000, 0.0005, 0.05); App.lastDesktopT = t;
+  if (!(dt > 0)) return;
+  stepDesktop(dt);
+  renderDesktop();
+}
+function stepDesktop(dt) {
+  const rig = App.rig, K = App.keys, hands = App.hands;
+  resizeCanvas();
+  // look basis
+  const cy = Math.cos(rig.yaw), sy = Math.sin(rig.yaw), cp = Math.cos(rig.pitch), sp = Math.sin(rig.pitch);
+  const fwd = [-sy * cp, sp, -cy * cp], right = [cy, 0, -sy], up = [sy * sp, cp, cy * sp];
+  // move
+  const alive = Game.death.state === 'alive';
+  let mf = (K.KeyW || K.ArrowUp ? 1 : 0) - (K.KeyS || K.ArrowDown ? 1 : 0);
+  let mr = (K.KeyD || K.ArrowRight ? 1 : 0) - (K.KeyA || K.ArrowLeft ? 1 : 0);
+  if (!alive) { mf = 0; mr = 0; }
+  if (mf || mr) {
+    const fl = Math.hypot(fwd[0], fwd[2]) || 1, fx = fwd[0] / fl, fz = fwd[2] / fl, l = Math.hypot(mf, mr);
+    const speed = (K.ShiftLeft || K.ShiftRight ? 5.0 : 2.9) * dt / l;
+    slideMove(rig.pos, (fx * mf + right[0] * mr) * speed, (fz * mf + right[2] * mr) * speed, 0.28);
+  }
+  rig.pos[1] = damp(rig.pos[1], floorYAt(rig.pos[0], rig.pos[2]), 11, dt);
+  const eye = [rig.pos[0], rig.pos[1] + 1.66, rig.pos[2]];
+  App.view = { eye, fwd, right, up };
+  // desktop hand (right)
+  const h = hands[1]; h.active = true; h.xr = false; h.yaw = rig.yaw;
+  h.rayO = eye; h.rayD = fwd;
+  h.pos = [eye[0] + fwd[0] * 0.5 + right[0] * 0.27 - up[0] * 0.22, eye[1] + fwd[1] * 0.5 + right[1] * 0.27 - up[1] * 0.22, eye[2] + fwd[2] * 0.5 + right[2] * 0.27 - up[2] * 0.22];
+  h.mat = M4.basis(right[0], right[1], right[2], up[0], up[1], up[2], -fwd[0], -fwd[1], -fwd[2], h.pos[0], h.pos[1], h.pos[2]);
+  h.right = right; h.up = up;
+  hands[0].active = false;
+  const grab = (App.mouseDown || K.KeyE || K.KeyF) && alive;
+  if (grab && !h.prevGrab) Game.onTriggerDown(h);
+  else if (!grab && h.prevGrab) Game.onTriggerUp(h);
+  h.prevGrab = grab;
+  h.hover = alive ? Game.pick(h) : { obj: null, t: 4.3 };
+  const ctx = { rigPos: rig.pos, rigYaw: rig.yaw, headPos: eye, headFwd: fwd, headRight: right, headUp: up, time: performance.now() / 1000 };
+  Game.viewCtx = ctx;
+  Game.update(dt, ctx);
+}
+function renderDesktop() {
+  const R = App.renderer, gl = R.gl, c = App.canvas, rig = App.rig, v = App.view;
+  resizeCanvas();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, c.width, c.height);
+  const proj = M4.perspective(72 * PI / 180, c.width / c.height, 0.05, 260);
+  const e = v.eye, r = v.right, u = v.up, f = v.fwd;
+  let view = new Float32Array(16);
+  view[0] = r[0]; view[1] = u[0]; view[2] = -f[0]; view[3] = 0;
+  view[4] = r[1]; view[5] = u[1]; view[6] = -f[1]; view[7] = 0;
+  view[8] = r[2]; view[9] = u[2]; view[10] = -f[2]; view[11] = 0;
+  view[12] = -(r[0] * e[0] + r[1] * e[1] + r[2] * e[2]);
+  view[13] = -(u[0] * e[0] + u[1] * e[1] + u[2] * e[2]);
+  view[14] = (f[0] * e[0] + f[1] * e[1] + f[2] * e[2]);
+  view[15] = 1;
+  if (Game.shake > 0) {
+    const s = Game.shake * 0.02, tt = Game.time;
+    view[12] += Math.sin(tt * 61) * s; view[13] += Math.cos(tt * 53) * s;
+  }
+  const vp = M4.mul(proj, view);
+  clearTarget(gl, null, c.width, c.height);
+  renderEye(vp, e, r, u, f);
+}
+
+// ---------- WebXR ----------
+async function setupXR(btn) {
+  if (!navigator.xr) return;
+  try {
+    const ok = await navigator.xr.isSessionSupported('immersive-vr');
+    if (!ok) return;
+    btn.style.display = 'block';
+    btn.addEventListener('click', enterVR);
+  } catch (e) { /* no XR */ }
+}
+async function enterVR() {
+  const xr = App.xr;
+  if (xr.active) return;
+  startAudio();
+  try {
+    const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking'] });
+    const gl = App.renderer.gl;
+    await gl.makeXRCompatible();
+    const layer = new XRWebGLLayer(session, gl, { antialias: true, framebufferScaleFactor: 1.0 });
+    session.updateRenderState({ baseLayer: layer });
+    let refSpace = null, yOff = 0;
+    try { refSpace = await session.requestReferenceSpace('local-floor'); } catch (e) { refSpace = await session.requestReferenceSpace('local'); yOff = 1.66; }
+    xr.session = session; xr.layer = layer; xr.refSpace = refSpace; xr.yOff = yOff; xr.active = true; xr.last = 0; xr.turnCd = 0;
+    for (const h of App.hands) { h.active = false; h.held = null; h.prevGrab = false; }
+    App.mouseDown = false; App.dragging = false; App.keys = {};
+    if (document.pointerLockElement) document.exitPointerLock();
+    App.ui.startEl.classList.add('hide');
+    App.ui.dot.style.display = 'none'; App.ui.hint.style.display = 'none'; App.ui.vrbtn.style.display = 'none';
+    session.addEventListener('end', () => {
+      xr.active = false; xr.session = null; xr.layer = null; xr.refSpace = null;
+      for (const h of App.hands) { if (h.held) { const o = h.held; h.held = null; o.held = null; } h.active = false; h.prevGrab = false; }
+      App.lastDesktopT = performance.now();
+      App.ui.vrbtn.style.display = 'block';
+      App.ui.dot.style.display = 'block'; App.ui.hint.style.display = '';
+      if (gl.bindFramebuffer) gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      resizeCanvas();
+    });
+    session.addEventListener('inputsourceschange', () => { xr.last = 0; });
+    session.requestAnimationFrame(onXRFrame);
+  } catch (e) {
+    console.warn('XR session failed', e);
+    App.ui.vrbtn.textContent = 'VR unavailable';
+  }
+}
+function rigMatrix() {
+  const p = App.rig.pos;
+  return M4.mul(M4.translation(p[0], p[1] + App.xr.yOff, p[2]), M4.rotY(App.rig.yaw));
+}
+function onXRFrame(t, frame) {
+  const xr = App.xr;
+  if (!xr.active || !xr.session) return;
+  xr.session.requestAnimationFrame(onXRFrame);
+  let pose = null;
+  try { pose = frame.getViewerPose(xr.refSpace); } catch (e) { pose = null; }
+  if (!pose) return;
+  if (!xr.last) xr.last = t;
+  const dt = clamp((t - xr.last) / 1000, 0.0005, 0.05); xr.last = t;
+  if (!(dt > 0)) return;
+  stepXR(frame, pose, dt);
+  drawXR(pose);
+}
+function stepXR(frame, pose, dt) {
+  const xr = App.xr, rig = App.rig, hands = App.hands, alive = Game.death.state === 'alive';
+  const rigM = rigMatrix();
+  const vw = M4.mul(rigM, pose.transform.matrix);
+  const head = M4.pos(vw), headFwd = V.norm(M4.dir(vw, [0, 0, -1])), headRight = V.norm(M4.dir(vw, [1, 0, 0])), headUp = V.norm(M4.dir(vw, [0, 1, 0]));
+  for (const h of hands) h.active = false;
+  let anyLeft = false;
+  const sources = xr.session.inputSources || [];
+  for (const src of sources) {
+    if (!src.targetRaySpace) continue;
+    let tp = null, gp = null;
+    try { tp = frame.getPose(src.targetRaySpace, xr.refSpace); } catch (e) { tp = null; }
+    if (src.gripSpace) { try { gp = frame.getPose(src.gripSpace, xr.refSpace); } catch (e) { gp = null; } }
+    if (!tp) continue;
+    let slot = src.handedness === 'left' ? 0 : src.handedness === 'right' ? 1 : (hands[0].active ? 1 : 0);
+    const h = hands[slot];
+    h.active = true; h.xr = true; h.yaw = rig.yaw;
+    const rayM = M4.mul(rigM, tp.transform.matrix);
+    h.rayO = M4.pos(rayM); h.rayD = V.norm(M4.dir(rayM, [0, 0, -1]));
+    if (gp) { h.mat = M4.mul(rigM, gp.transform.matrix); h.pos = M4.pos(h.mat); }
+    else { h.mat = M4.mul(M4.translation(h.rayO[0] + h.rayD[0] * 0.08, h.rayO[1] + h.rayD[1] * 0.08, h.rayO[2] + h.rayD[2] * 0.08), M4.rotY(rig.yaw)); h.pos = M4.pos(h.mat); }
+    h.right = V.norm(M4.dir(h.mat, [1, 0, 0])); h.up = V.norm(M4.dir(h.mat, [0, 1, 0]));
+    const pad = src.gamepad;
+    let grab = false, sx = 0, sy = 0;
+    if (pad) {
+      const b = pad.buttons || [];
+      const trig = b[0] && (b[0].pressed || b[0].value > 0.55), sq = b[1] && (b[1].pressed || b[1].value > 0.55);
+      grab = !!(trig || sq);
+      const ax = pad.axes || [];
+      if (ax.length >= 4) { sx = ax[2] || 0; sy = ax[3] || 0; } else { sx = ax[0] || 0; sy = ax[1] || 0; }
+    }
+    h.grabInput = grab && alive; h.stickX = sx; h.stickY = sy;
+    // selectstart/selectend fallback for controllers without gamepads
+    if (!pad) { if (src._selStart) { h.grabInput = true; src._selStart = false; } if (src._selEnd) { h.grabInput = false; src._selEnd = false; } }
+    if (slot === 0) anyLeft = true;
+  }
+  for (const h of hands) {
+    if (!h.active) { h.prevGrab = false; h.hover = { obj: null, t: 4.3 }; continue; }
+    if (h.grabInput && !h.prevGrab) { if (alive) Game.onTriggerDown(h); }
+    else if (!h.grabInput && h.prevGrab) { if (h.held) Game.onTriggerUp(h); h.prevGrab = false; h.grabInput = false; }
+    h.prevGrab = h.grabInput;
+    h.hover = alive ? Game.pick(h) : { obj: null, t: 4.3 };
+  }
+  // movement
+  let mx = 0, my = 0, tx = 0;
+  if (hands[0].active) { mx = hands[0].stickX; my = hands[0].stickY; }
+  if (hands[1].active) { if (anyLeft) tx = hands[1].stickX; else { mx = hands[1].stickX; my = hands[1].stickY; } }
+  const dz = 0.18;
+  if (Math.abs(mx) < dz) mx = 0; if (Math.abs(my) < dz) my = 0; if (Math.abs(tx) < 0.6) tx = 0;
+  if (alive && (mx || my)) {
+    const fl = Math.hypot(headFwd[0], headFwd[2]) || 1, fx = headFwd[0] / fl, fz = headFwd[2] / fl;
+    const rx = -fz, rz = fx, sp = 2.5 * dt;
+    let dx = (fx * -my + rx * mx) * sp, dzm = (fz * -my + rz * mx) * sp;
+    const ml = Math.hypot(dx, dzm); if (ml > sp) { dx *= sp / ml; dzm *= sp / ml; }
+    slideMove(rig.pos, dx, dzm, 0.28);
+  }
+  rig.pos[1] = damp(rig.pos[1], floorYAt(rig.pos[0], rig.pos[2]), 10, dt);
+  // snap turn about the head
+  xr.turnCd -= dt;
+  if (alive && tx && xr.turnCd <= 0) {
+    const delta = tx > 0 ? -PI / 4 : PI / 4;
+    const dx = head[0] - rig.pos[0], dzz = head[2] - rig.pos[2];
+    const c = Math.cos(delta), s = Math.sin(delta);
+    const nx = c * dx + s * dzz, nz = -s * dx + c * dzz;
+    rig.yaw += delta; rig.pos[0] = head[0] - nx; rig.pos[2] = head[2] - nz;
+    // rotate a held camera-independent context on the spot; push out of walls if needed
+    if (collideHits(rig.pos[0], rig.pos[2], 0.25)) { rig.pos[0] = head[0]; rig.pos[2] = head[2]; }
+    xr.turnCd = 0.32;
+  }
+  const ctx = { rigPos: rig.pos, rigYaw: rig.yaw, headPos: head, headFwd, headRight, headUp, time: performance.now() / 1000 };
+  Game.viewCtx = ctx;
+  Game.update(dt, ctx);
+}
+function drawXR(pose) {
+  const R = App.renderer, gl = R.gl, xr = App.xr, rig = App.rig, layer = xr.layer;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
+  clearTarget(gl, null, gl.drawingBufferWidth, gl.drawingBufferHeight);
+  const rigM = rigMatrix(), rigInv = M4.invert(rigM);
+  for (const view of pose.views) {
+    const vp = layer.getViewport(view);
+    gl.viewport(vp.x, vp.y, vp.width, vp.height);
+    gl.enable(gl.DEPTH_TEST);
+    const viewM = M4.invert(view.transform.matrix);
+    const cam = M4.mul(rigInv, viewM);
+    const viewProj = M4.mul(view.projectionMatrix, cam);
+    const eye = M4.pos(M4.mul(rigM, view.transform.matrix));
+    const camRight = [cam[0], cam[4], cam[8]], camUp = [cam[1], cam[5], cam[9]];
+    const camFwd = [-cam[2], -cam[6], -cam[10]];
+    renderEye(viewProj, eye, camRight, camUp, camFwd);
+  }
+}
+function clearTarget(gl, fb, w, h) {
+  const f = Game.env.fogColor;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.disable(gl.SCISSOR_TEST);
+  gl.viewport(0, 0, w, h);
+  gl.depthMask(true);
+  gl.clearColor(f[0], f[1], f[2], 1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+}
+
+// ---------- shared per-eye rendering ----------
+function renderEye(viewProj, eye, camRight, camUp, camFwd) {
+  const R = App.renderer, gl = R.gl, env = Game.env, t = Game.time, M = App.meshes;
+  const main = R.use(R.main);
+  R.set('uViewProj', viewProj); R.set('uCamPos', eye);
+  R.set('uAmbSky', env.ambSky); R.set('uAmbGround', env.ambGround); R.set('uSunDir', env.sunDir); R.set('uSunCol', env.sunCol);
+  const Ls = Game.lightsOut || [];
+  for (let i = 0; i < Ls.length && i < 12; i++) {
+    _lp[i * 4] = Ls[i].p[0]; _lp[i * 4 + 1] = Ls[i].p[1]; _lp[i * 4 + 2] = Ls[i].p[2]; _lp[i * 4 + 3] = Ls[i].r;
+    _lc[i * 3] = Ls[i].c[0]; _lc[i * 3 + 1] = Ls[i].c[1]; _lc[i * 3 + 2] = Ls[i].c[2];
+  }
+  R.set('uLightPos', _lp); R.set('uLightCol', _lc); R.set('uNumLights', Math.min(12, Ls.length));
+  const spot = Game.getSpot(), son = env.spotOn;
+  R.set('uSpotPos', son ? spot.pos : [0, -80, 0]); R.set('uSpotDir', son ? spot.dir : [0, 1, 0]);
+  R.set('uSpotCol', son ? [2.9, 2.55, 2.0] : [0, 0, 0]); R.set('uSpotParams', [0.962, 0.902, 17]);
+  R.set('uFogColor', env.fogColor); R.set('uFogParams', env.fog);
+  gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.BLEND);
+  // static world
+  R.drawMesh(M.world, M4_IDENTITY);
+  R.drawMesh(M.glow, M4_IDENTITY, { unlit: true });
+  // dynamic warm glow (igloo candles + stove firebox)
+  const fl = fireFlicker();
+  R.drawMesh(M.warm, M4_IDENTITY, { unlit: true, tint: [fl * 1.15, 0.5 * fl + 0.08, 0.2 * fl] });
+  // rave
+  const beat = raveBeat();
+  const rp = 0.4 + 1.25 * beat.pulse;
+  R.drawMesh(M.rings, M4_IDENTITY, { unlit: true, tint: [beat.col[0] * rp, beat.col[1] * rp, beat.col[2] * rp] });
+  const tp = 0.35 + 1.1 * beat.pulse;
+  R.drawMesh(M.tiles, M4_IDENTITY, { unlit: true, tint: [lerp(0.2, beat.col[0], 0.75) * tp, lerp(0.25, beat.col[1], 0.75) * tp, lerp(0.45, beat.col[2], 0.75) * tp] });
+  const dm = M4.mul(M4.mul(M4.translation(L.fuselage.x, 4.55, 26.2), M4.rotY(t * 0.85)), M4.rotX(0.28));
+  R.drawMesh(M.disco, dm, { emissive: [0.35 + 0.5 * beat.pulse, 0.3 + 0.4 * beat.pulse, 0.5 + 0.5 * beat.pulse] });
+  // dynamic object meshes
+  for (const o of Game.objs) {
+    if (!o.active) continue;
+    if (o.kind === 'gem') {
+      const s = 0.45 + 0.25 * Math.sin(t * 3.3) + (Game.gem.placed ? 0.5 + 0.4 * Math.sin(t * 6) : 0);
+      R.drawMesh(o.mesh, o.model, { emissive: [s, s * 0.4, s * 0.95] });
+    } else R.drawMesh(o.mesh, o.model);
+  }
+  const co = Game.cupObj;
+  if (Game.cup.fill > 0.012) {
+    const cm = M4.mul(co.model, M4.translation(0, 0.022 + Game.cup.fill * 0.075, 0));
+    R.drawMesh(Game.coffeeMesh, cm);
+  }
+  // yeti
+  const Y = Game.yeti;
+  R.drawMesh(Game.yetiMesh, Y.model);
+  R.drawMesh(Game.yetiEyesMesh, Y.model, { unlit: true, tint: [Y.eyeTint[0] * Y.eyeAmt * 1.6, Y.eyeTint[1] * Y.eyeAmt * 1.6, Y.eyeTint[2] * Y.eyeAmt * 1.6] });
+  // zombie
+  const Z = Game.zombie;
+  if (Z.pos) {
+    let zm = M4.mul(M4.translation(Z.pos[0], Z.pos[1] + Z.bob, Z.pos[2]), M4.rotY(Z.yaw || 0));
+    zm = M4.mul(zm, M4.rotX(-(Z.lean || 0.16))); zm = M4.mul(zm, M4.rotZ(Z.sway || 0));
+    R.drawMesh(Game.zombieMesh, zm);
+  }
+  // lasers + reticles
+  const alive = Game.death.state === 'alive';
+  if (alive) {
+    for (const h of Game.hands) {
+      if (!h.active || h.held) continue;
+      const col = h.id === 'left' ? [0.3, 0.75, 0.95] : [1.0, 0.62, 0.3];
+      const end = V.add(h.rayO, V.scale(h.rayD, h.hover ? h.hover.t : 4.3));
+      const start = h.xr ? h.rayO : V.add(h.pos, V.scale(h.rayD, 0.02));
+      const d = V.sub(end, start), len = V.len(d);
+      if (len > 0.02) {
+        const mid = V.scale(V.add(start, end), 0.5);
+        const lm = M4.mul(M4.mul(M4.translation(mid[0], mid[1], mid[2]), M4.alignY(d)), M4.scaling(0.006, len, 0.006));
+        const hot = h.hover && h.hover.obj;
+        R.drawMesh(Game.unitBox, lm, { unlit: true, tint: hot ? [1.0, 0.85, 0.42] : col.map(k => k * 0.75) });
+      }
+      const hot = h.hover && h.hover.obj;
+      const rs = hot ? 0.045 : 0.02;
+      R.drawMesh(Game.unitSphere, M4.mul(M4.translation(end[0], end[1], end[2]), M4.scaling(rs, rs, rs)), { unlit: true, tint: hot ? [1.0, 0.9, 0.55] : col });
+    }
+  }
+  // flashlight lens glow
+  if (Game.env.spotOn) {
+    const lp = M4.point(Game.flashObj.model, FL_LENS);
+    R.drawMesh(Game.unitSphere, M4.mul(M4.translation(lp[0], lp[1], lp[2]), M4.scaling(0.042, 0.042, 0.042)), { unlit: true, tint: [1.4, 1.3, 1.05] });
+  }
+  // sprites
+  R.use(R.sprite); R.set('uViewProj', viewProj);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+  for (const sp of App.signSprites) {
+    const s = sp.sign; if (!s.tex) continue;
+    const dx = s.pos[0] - eye[0], dz = s.pos[2] - eye[2];
+    if (dx * dx + dz * dz > 4900) continue;
+    R.drawSprite(s.tex, sp.model, 1);
+  }
+  for (const tl of World.tellers) {
+    if (tl.alphaDraw > 0.02 && tl.tex) R.drawSprite(tl.tex, tl.model, tl.alphaDraw);
+  }
+  const D = Game.death;
+  if (D.state === 'dying' && D.t > 0.3 && D.tex) {
+    const a = smoothstep(0.3, 0.55, D.t) * (1 - smoothstep(1.55, 1.85, D.t));
+    const w = 2.1, h = w * 300 / 1024;
+    const m = M4.basis(D.right[0] * w, D.right[1] * w, D.right[2] * w, D.up[0] * h, D.up[1] * h, D.up[2] * h, -D.fwd[0], -D.fwd[1], -D.fwd[2], D.pos[0], D.pos[1], D.pos[2]);
+    R.drawSprite(D.tex, m, a);
+  }
+  // particles
+  R.use(R.part); R.set('uViewProj', viewProj); R.set('uCamRight', camRight); R.set('uCamUp', camUp);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); Game.snow.render(R.part);
+  gl.blendFunc(gl.ONE, gl.ONE); Game.glow.render(R.part, gl);
+  // overlay fades
+  gl.disable(gl.DEPTH_TEST); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  R.use(R.fade);
+  if (D.state === 'dying') {
+    const a = smoothstep(0.1, 1.15, D.t);
+    const col = D.cause === 'yeti' ? [0.085, 0.012, 0.012] : [0.03, 0.05, 0.1];
+    R.set('uColor', [col[0], col[1], col[2], a]); R.set('uVignette', 0.35);
+    gl.bindVertexArray(R.fadeVAO); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  } else if (D.state === 'revive') {
+    const a = 1 - smoothstep(0.12, 1.3, D.t);
+    const col = D.cause === 'zombie' ? [0.03, 0.05, 0.1] : [0.085, 0.012, 0.012];
+    R.set('uColor', [col[0], col[1], col[2], a]); R.set('uVignette', 0.2);
+    gl.bindVertexArray(R.fadeVAO); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+  if (Game.warmFlash > 0.01) {
+    R.set('uColor', [1.0, 0.5, 0.18, Game.warmFlash * 0.26]); R.set('uVignette', 1.0);
+    gl.bindVertexArray(R.fadeVAO); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+  gl.disable(gl.BLEND); gl.depthMask(true); gl.enable(gl.DEPTH_TEST);
+}
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
