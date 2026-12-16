@@ -513,9 +513,22 @@ Game.pick = function (hand) {
   }
   return { obj: best, t: best ? bestT : 4.3 };
 };
+// what can you currently do with an object? (all existing props are grabbable; clickable is the hook for buttons/levers)
+Game.caps = function (o) {
+  if (!o) return null;
+  const grab = o.draggable !== false;
+  const click = !!(o.clickable || o.onClick);
+  return (grab || click) ? { grab, click } : null;
+};
+Game.clickAction = function (hand, o) {
+  if (!o || !(o.clickable || o.onClick)) return false;
+  if (o.onClick) o.onClick(hand, o);
+  if (Game.sfx.click) Game.sfx.click();
+  return true;
+};
 // start carrying an object either tethered on the laser ('laser') or in the hand ('hand')
 Game.grabObject = function (hand, o, mode, btn, hitT) {
-  if (!o || o.held || hand.held) return false;
+  if (!o || o.held || hand.held || o.draggable === false) return false;
   o.held = hand; hand.held = o; hand.heldMode = mode; hand.grabBtn = btn || 'trigger';
   hand.laserOn = false; hand.laserIdle = 0; hand.joyX = 0; hand.joyY = 0;
   if (mode === 'laser') {
@@ -523,7 +536,8 @@ Game.grabObject = function (hand, o, mode, btn, hitT) {
     hand.grabYaw = o.kind === 'flash' ? yawTo(hand.rayD[0], hand.rayD[2]) : (o.yaw || 0);
     hand.spin = 0; hand.laserOn = true;
   } else if (!hand.xr) {
-    hand.holdDist = 0.48;
+    // desktop: keep the item at the distance it was grabbed along the crosshair ray (wheel pushes/pulls)
+    hand.holdDist = clamp((hitT || 0.48) + (o.pickR || 0.2), TETHER_MIN, TETHER_MAX);
   }
   if (o.kind === 'kettle') Game.kettle.onStove = false;
   else if (o.kind === 'cup') Game.cup.underFilter = false;
@@ -538,18 +552,21 @@ Game.tryGrabHand = function (hand) {
   const gx = a[0], gy = a[1], gz = a[2];
   let best = null, bd = 1e9;
   for (const o of Game.objs) {
-    if (!o.enabled || o.held || !o.active) continue;
+    if (!o.enabled || o.held || !o.active || o.draggable === false) continue;
     const c = o.c;
     const d = Math.hypot(c[0] - gx, c[1] - gy, c[2] - gz);
     if (d < HAND_REACH + (o.pickR || 0.2) && d < bd) { bd = d; best = o; }
   }
   return best ? Game.grabObject(hand, best, 'hand', 'squeeze') : false;
 };
-// desktop / legacy entry points: ray-pick along the aim, carry hand-style near the crosshair
+// desktop / legacy entry points: ray-pick along the aim, carry at the grabbed distance along the crosshair ray
 Game.onTriggerDown = function (hand) {
   if (Game.death.state !== 'alive' || hand.held) return false;
   const hit = Game.pick(hand);
-  return hit.obj ? Game.grabObject(hand, hit.obj, 'hand', 'trigger') : false;
+  if (!hit.obj) return false;
+  const caps = Game.caps(hit.obj);
+  if (caps && caps.click && !caps.grab) return Game.clickAction(hand, hit.obj);
+  return Game.grabObject(hand, hit.obj, 'hand', 'trigger', hit.t);
 };
 Game.onTriggerUp = function (hand) { Game.releaseHeld(hand); };
 Game.releaseHeld = function (hand) {

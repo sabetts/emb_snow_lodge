@@ -109,6 +109,7 @@ class Sfx {
   clunk() { this._burst(0.08, 'lowpass', 900, 300, 1, 0.3, 0, 0.002); this._tone('triangle', 190, 120, 0.12, 0.12, 0, 0.002); }
   thunk() { this._burst(0.14, 'lowpass', 500, 150, 0.8, 0.34, 0, 0.003); this._tone('sine', 110, 70, 0.16, 0.14, 0, 0.003); }
   grab() { this._tone('sine', 520, 700, 0.06, 0.045, 0, 0.005); }
+  click() { this._tone('square', 620, 880, 0.05, 0.035, 0, 0.002); this._burst(0.045, 'highpass', 3200, 0, 1, 0.05, 0, 0.001); }
   drop() { this._tone('sine', 380, 240, 0.08, 0.04, 0, 0.005); }
   placeLog() {
     this._burst(0.3, 'lowpass', 1400, 300, 0.7, 0.35, 0, 0.01);

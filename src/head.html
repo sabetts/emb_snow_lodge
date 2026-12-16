@@ -21,8 +21,16 @@
     border:1px solid rgba(150,210,255,.4); border-radius: 20px; padding: 9px 16px; font-size: 12px; letter-spacing:.16em;
     text-transform: uppercase; cursor:pointer; font-family: inherit; }
   #vrbtn:hover { background: rgba(30,50,80,.8); }
-  #dot { position:fixed; left:50%; top:50%; width:5px; height:5px; margin:-2.5px 0 0 -2.5px; border-radius:50%; background: rgba(255,245,225,.65);
-    box-shadow: 0 0 6px rgba(0,0,0,.8); z-index:5; pointer-events:none; display:none; }
+  #dot { position:fixed; left:50%; top:50%; width:6px; height:6px; transform: translate(-50%,-50%); box-sizing:border-box; border:0 solid transparent; border-radius:50%;
+    background: rgba(255,245,225,.72); box-shadow: 0 0 6px rgba(0,0,0,.8); z-index:5; pointer-events:none; display:none; opacity:1;
+    transition: width .12s ease, height .12s ease, border-radius .12s ease, border-color .12s ease, background .12s ease, box-shadow .12s ease, opacity .25s ease; }
+  #dot.grab { width:18px; height:18px; border-width:2px; border-color:#ffc76a;
+    background: radial-gradient(circle, #ffc76a 0 2px, transparent 2.6px); box-shadow: 0 0 10px rgba(255,190,80,.6), 0 0 4px rgba(0,0,0,.65); }
+  #dot.click { width:16px; height:16px; border-radius:4px; border-width:2px; border-color:#9fe8ff;
+    background: radial-gradient(circle, #9fe8ff 0 2px, transparent 2.6px); box-shadow: 0 0 10px rgba(80,200,255,.6), 0 0 4px rgba(0,0,0,.65); }
+  #dot.both { width:22px; height:22px; border-width:2px; border-color:#ffc76a;
+    background: radial-gradient(circle, #ffffff 0 2.2px, transparent 2.8px); box-shadow: 0 0 0 2px rgba(120,215,255,.85), 0 0 14px rgba(255,200,110,.65); }
+  #dot.off { opacity:0; }
   #hint { position:fixed; left:14px; bottom:14px; right:178px; z-index:5; font-size: 11px; line-height:1.5; letter-spacing:.14em; color: rgba(243,231,208,.55);
     text-transform: uppercase; pointer-events:none; transition: opacity 2s; }
   #hint.fade { opacity: 0; }

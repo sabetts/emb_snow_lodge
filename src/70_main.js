@@ -1,6 +1,6 @@
 // App bootstrap: player rig, desktop controls, WebXR session + controllers, rendering, UI.
 const App = {
-  started: false, keys: {}, mouseDown: false, dragging: false, lastT: 0, lastDesktopT: 0,
+  started: false, keys: {}, mouseDown: false, mouseBtn: -1, dragging: false, lastT: 0, lastDesktopT: 0, cross: null,
   hands: null, view: null, idle: false, hintTimer: 0,
   xr: { active: false, session: null, refSpace: null, layer: null, yOff: 0, last: 0, turnCd: 0 },
 };
@@ -26,7 +26,7 @@ function boot() {
   Game.hands = App.hands;
   Game.onRespawn = () => {
     App.rig.pos = L.spawn.slice(); App.rig.pos[1] = 0; App.rig.yaw = L.spawnYaw; App.rig.pitch = 0;
-    App.keys = {}; App.mouseDown = false; App.xr.turnCd = 0.4;
+    App.keys = {}; App.mouseDown = false; App.mouseBtn = -1; App.xr.turnCd = 0.4;
     for (const h of App.hands) { h.flt = null; h.laserOn = false; h.laserIdle = 0; h.joyX = 0; h.joyY = 0; h.btnTrig = false; h.btnSq = false; h.prevTrig = false; h.prevSq = false; }
   };
   App.view = { eye: [0, 1.66, 3.2], fwd: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0] };
@@ -52,15 +52,22 @@ function boot() {
   });
   document.addEventListener('mousedown', (e) => {
     if (!App.started || App.xr.active || e.target !== canvas) return;
-    if (App.locked) App.mouseDown = true;
-    else { App.dragging = true; lockPointer(canvas); }
+    if (App.locked) {
+      if (e.button !== 0 && e.button !== 2) return; // left or right grabs; ignore middle-click autoscroll
+      if (!App.mouseDown) { App.mouseDown = true; App.mouseBtn = e.button; }
+    } else { App.dragging = true; lockPointer(canvas); }
   });
+  document.addEventListener('contextmenu', (e) => { if (App.started) e.preventDefault(); });
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
     showError('the graphics context was lost. Reloading the lodge...');
     setTimeout(() => location.reload(), 800);
   });
-  document.addEventListener('mouseup', () => { App.mouseDown = false; App.dragging = false; });
+  document.addEventListener('mouseup', (e) => {
+    // releasing the button that started the grab drops the item; pressing/releasing the other button does not
+    if (App.mouseBtn === -1 || e.button === App.mouseBtn) { App.mouseDown = false; App.mouseBtn = -1; }
+    if (e.buttons === 0) App.dragging = false;
+  });
   // desktop mouse wheel pushes the carried item farther (up) or pulls it closer (down)
   window.addEventListener('wheel', (e) => {
     if (!App.started || App.xr.active) return;
@@ -77,7 +84,7 @@ function boot() {
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) { e.preventDefault(); if (e.code === 'Space') App.keys.Space = true; }
   });
   window.addEventListener('keyup', (e) => { App.keys[e.code] = false; });
-  window.addEventListener('blur', () => { App.keys = {}; App.mouseDown = false; App.dragging = false; });
+  window.addEventListener('blur', () => { App.keys = {}; App.mouseDown = false; App.mouseBtn = -1; App.dragging = false; });
   window.addEventListener('resize', () => { if (!App.xr.active) resizeCanvas(); });
   resizeCanvas();
   setupXR(vrbtn);
@@ -107,7 +114,7 @@ function beginPlay() {
   App.started = true;
   App.ui.startEl.classList.add('hide');
   try { startAudio(); } catch (e) { console.warn('audio init failed', e); }
-  App.ui.dot.style.display = 'block';
+  App.ui.dot.style.display = 'block'; App.cross = null; App.ui.dot.className = '';
   App.ui.hint.textContent = 'WASD move · SHIFT sprint · MOUSE look · HOLD CLICK/E grab · Q left hand · SPACE raise to sip · WHEEL push/pull';
   App.ui.hint.style.display = ''; App.ui.hint.classList.remove('fade');
   clearTimeout(App.hintTimer); App.hintTimer = setTimeout(() => App.ui.hint.classList.add('fade'), 11000);
@@ -121,6 +128,11 @@ function startAudio() {
   } catch (e) { console.warn('audio unavailable', e); }
 }
 
+function setCrosshair(state) {
+  if (App.cross === state) return;
+  App.cross = state;
+  if (App.ui && App.ui.dot) App.ui.dot.className = state === 'default' ? '' : state;
+}
 // ---------- desktop play ----------
 function desktopLoop(t) {
   requestAnimationFrame(desktopLoop);
@@ -153,10 +165,16 @@ function stepDesktop(dt) {
   for (let hi = 0; hi < 2; hi++) {
     const h = hands[hi]; h.active = true; h.xr = false; h.yaw = rig.yaw;
     h.rayO = eye; h.rayD = fwd;
+    h.hover = alive ? Game.pick(h) : { obj: null, t: 4.3 };
+    const grab = alive && (hi === 1 ? (App.mouseDown || K.KeyE || K.KeyF) : K.KeyQ);
+    if (grab && !h.prevGrab) Game.onTriggerDown(h);
+    else if (!grab && h.prevGrab) Game.onTriggerUp(h);
+    h.prevGrab = grab;
+    // pose from the post-edge held state so a fresh grab uses its new holdDist on the very same frame
     const raise = K.Space ? 1 : 0;
     h.raise = damp(h.raise || 0, raise, 14, dt);
     const rp = h.raise, side = hi === 0 ? -1 : 1;
-    // carried items ride near the crosshair so placing/aiming is intuitive on desktop
+    // carried items ride the crosshair at their held distance so placing/aiming is intuitive on desktop
     const ro = h.held ? side * 0.06 : side * 0.27, rf = h.held ? (h.holdDist === undefined ? 0.48 : h.holdDist) : 0.5, ru = 0.2;
     const hx = lerp(eye[0] + fwd[0] * rf + right[0] * ro - up[0] * ru, eye[0] + fwd[0] * 0.10 - up[0] * 0.16, rp);
     const hy = lerp(eye[1] + fwd[1] * rf + right[1] * ro - up[1] * ru, eye[1] + fwd[1] * 0.10 - up[1] * 0.16, rp);
@@ -164,12 +182,20 @@ function stepDesktop(dt) {
     h.pos = [hx, hy, hz];
     h.mat = M4.basis(right[0], right[1], right[2], up[0], up[1], up[2], -fwd[0], -fwd[1], -fwd[2], h.pos[0], h.pos[1], h.pos[2]);
     h.right = right; h.up = up;
-    const grab = alive && (hi === 1 ? (App.mouseDown || K.KeyE || K.KeyF) : K.KeyQ);
-    if (grab && !h.prevGrab) Game.onTriggerDown(h);
-    else if (!grab && h.prevGrab) Game.onTriggerUp(h);
-    h.prevGrab = grab;
-    h.hover = alive ? Game.pick(h) : { obj: null, t: 4.3 };
   }
+  // capability-aware crosshair: amber ring = can grab, cyan square = can click, wide white = both, neutral dot otherwise
+  let cstate = alive ? 'default' : 'off';
+  if (alive) {
+    const o = hands[1].hover && hands[1].hover.obj;
+    const caps = Game.caps(o);
+    if (caps) {
+      const rFree = !hands[1].held, lFree = !hands[0].held;
+      const canGrab = caps.grab && (rFree || lFree);
+      const canClick = caps.click && rFree;
+      cstate = canGrab && canClick ? 'both' : canGrab ? 'grab' : canClick ? 'click' : 'default';
+    }
+  }
+  setCrosshair(cstate);
   const ctx = { rigPos: rig.pos, rigYaw: rig.yaw, headPos: eye, headFwd: fwd, headRight: right, headUp: up, time: performance.now() / 1000 };
   Game.viewCtx = ctx;
   Game.update(dt, ctx);
@@ -379,7 +405,12 @@ function stepXR(frame, pose, dt) {
       if (sqEdge) Game.tryGrabHand(h);
       else if (trigEdge) {
         h.laserOn = true; h.laserIdle = 0;
-        if (h.hover && h.hover.obj) Game.grabObject(h, h.hover.obj, 'laser', 'trigger', h.hover.t);
+        const o = h.hover && h.hover.obj;
+        if (o) {
+          const caps = Game.caps(o);
+          if (caps && caps.click && !caps.grab) Game.clickAction(h, o);
+          else Game.grabObject(h, o, 'laser', 'trigger', h.hover.t);
+        }
       }
       if (!h.held) {
         if (!h.btnTrig) { h.laserOn = false; h.laserIdle = 0; }
@@ -534,25 +565,30 @@ function renderEye(viewProj, eye, camRight, camUp, camFwd) {
       if (h.held && !laserHeld) continue; // squeezed in the hand: no beam
       if (!h.held && !h.laserOn) continue; // trigger not holding the laser on
       const col = h.id === 'left' ? [0.3, 0.75, 0.95] : [1.0, 0.62, 0.3];
-      let end, hot = false, fade = 1;
+      let end, tone = null, rs = 0.02, fade = 1;
       if (laserHeld) {
         const c = h.held.c || V.add(h.rayO, V.scale(h.rayD, h.grabDist));
         end = [c[0], c[1], c[2]];
-        hot = true;
+        tone = [1.0, 0.85, 0.42]; rs = 0.045;
       } else {
-        hot = !!(h.hover && h.hover.obj);
-        const tHit = hot ? Math.min(LASER_RANGE, h.hover.t + (h.hover.obj.pickR || 0.2)) : LASER_RANGE;
+        const ho = h.hover && h.hover.obj;
+        const caps = ho ? Game.caps(ho) : null;
+        const clickOnly = caps && caps.click && !caps.grab, both = caps && caps.click && caps.grab;
+        if (caps) {
+          tone = clickOnly ? [0.55, 0.9, 1.0] : (both ? [1.0, 0.97, 0.86] : [1.0, 0.85, 0.42]);
+          rs = clickOnly ? 0.036 : (both ? 0.05 : 0.045);
+        }
+        const tHit = caps ? Math.min(LASER_RANGE, h.hover.t + (ho.pickR || 0.2)) : LASER_RANGE;
         end = V.add(h.rayO, V.scale(h.rayD, tHit));
-        if (!hot) fade = clamp(1 - (h.laserIdle - (LASER_IDLE - 0.35)) / 0.35, 0, 1); // dims out over the last ~0.3 s
+        if (!caps) fade = clamp(1 - (h.laserIdle - (LASER_IDLE - 0.35)) / 0.35, 0, 1); // dims out over the last ~0.3 s
       }
       const d = V.sub(end, h.rayO), len = V.len(d);
       if (len > 0.02 && fade > 0.01) {
         const mid = V.scale(V.add(h.rayO, end), 0.5);
         const lm = M4.mul(M4.mul(M4.translation(mid[0], mid[1], mid[2]), M4.alignY(d)), M4.scaling(0.006, len, 0.006));
-        R.drawMesh(Game.unitBox, lm, { unlit: true, tint: (hot ? [1.0, 0.85, 0.42] : col.map(k => k * 0.75)).map(v => v * fade) });
+        R.drawMesh(Game.unitBox, lm, { unlit: true, tint: (tone || col.map(k => k * 0.75)).map(v => v * fade) });
       }
-      const rs = hot ? 0.045 : 0.02;
-      R.drawMesh(Game.unitSphere, M4.mul(M4.translation(end[0], end[1], end[2]), M4.scaling(rs, rs, rs)), { unlit: true, tint: (hot ? [1.0, 0.9, 0.55] : col).map(v => v * fade) });
+      R.drawMesh(Game.unitSphere, M4.mul(M4.translation(end[0], end[1], end[2]), M4.scaling(rs, rs, rs)), { unlit: true, tint: (tone || col).map(v => v * fade) });
     }
   }
   // flashlight lens glow
