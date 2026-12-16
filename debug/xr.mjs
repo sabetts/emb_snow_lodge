@@ -88,6 +88,13 @@ await ev(() => { X.stick(0.9, -1); X.shot(30); X.stick(0, 0); X.shot(4); });
 const st2 = await ev(() => X.state());
 log('tether stick adjust', { dist0: d0, dist1: st2.dist, spin: st2.spin, held: st2.held, rig: st2.rig });
 check('XR stick moves tether + spins item', st2.held === 'kettle' && st2.dist > d0 + 0.1 && Math.abs(st2.spin) > 0.1, { dist0: d0, dist1: st2.dist, spin: st2.spin });
+// 2c2. tether forward/back push-pull speed is doubled to 3.2 m/s
+const dRate0 = await ev(() => X.h().grabDist);
+await ev(() => { X.stick(0, -1); X.shot(36); X.stick(0, 0); X.shot(2); });
+const dRate1 = await ev(() => X.h().grabDist);
+const tetherRate = (dRate1 - dRate0) / (36 / 72);
+log('tether push/pull rate', { d0: +dRate0.toFixed(3), d1: +dRate1.toFixed(3), rate: +tetherRate.toFixed(3) });
+check('XR tether forward/back speed is ~3.2 m/s', tetherRate > 2.9 && tetherRate < 3.35, { rate: +tetherRate.toFixed(3) });
 // 2d. squeeze release drops
 await ev(() => { X.btn(1, false); X.shot(3); });
 const sRel = await ev(() => ({ ...X.state(), oHeld: !!Game.kettleObj.held }));
@@ -131,7 +138,7 @@ const clickOut = await ev(() => {
   return { hov, clicks, held, laserOn, held2 };
 });
 log('click-only trigger', clickOut);
-check('XR trigger activates click-only object', clickOut.hov === 'fxclick' && clickOut.clicks === 1 && clickOut.held === null && clickOut.held2 === null, clickOut);
+check('XR trigger activates click-only object', clickOut.hov === 'fxclick' && clickOut.clicks === 1 && clickOut.held === null && clickOut.held2 === null && clickOut.laserOn === true, clickOut);
 // 5. off-target beam still lasts 5 s after activation, even after trigger release; gating after expiry
 await ev(() => { resetWorld(); X.aim([4.6, 1.3, -3.4], [4.6, 5.5, -3.6]); X.shot(4); X.btn(0, true); X.shot(1); });
 log('empty trigger beam', await ev(() => ({ ...X.state(), idle: +X.h().laserIdle.toFixed(2) })));
@@ -157,6 +164,17 @@ const retrig = await ev(() => X.state());
 log('trigger re-activates beam', retrig);
 check('XR trigger press re-activates expired beam', retrig.laserOn === true && retrig.held === null, retrig);
 await ev(() => { X.btn(0, false); X.btn(1, false); X.shot(3); });
+// 5b. primary toggles an active off-target laser off, then back on
+await ev(() => { resetWorld(); X.aim([4.6, 1.3, -3.4], [4.6, 5.5, -3.6]); X.shot(4); X.btn(0, true); X.shot(1); });
+const tgOn = await ev(() => X.state());
+await ev(() => { X.btn(0, false); X.shot(1); X.btn(0, true); X.shot(1); });
+const tgOff = await ev(() => X.state());
+await ev(() => { X.btn(0, false); X.shot(1); X.btn(0, true); X.shot(1); });
+const tgOn2 = await ev(() => X.state());
+await ev(() => { X.btn(0, false); X.shot(2); });
+log('laser primary toggle', { tgOn: tgOn.laserOn, tgOff: tgOff.laserOn, tgOn2: tgOn2.laserOn });
+check('XR primary toggles active off-target laser off', tgOn.laserOn === true && tgOff.laserOn === false && tgOff.held === null, { tgOn: tgOn.laserOn, tgOff: tgOff.laserOn });
+check('XR primary turns toggled-off laser back on', tgOn2.laserOn === true && tgOn2.held === null, tgOn2);
 // 6. pose dropout while tether-held by squeeze: 1 frame keeps, >0.22s drops
 await ev(() => { resetWorld(); X.aim([4.6, 1.3, -3.4], [4.78, 1.14, -4.5]); X.shot(16); X.btn(0, true); X.shot(1); X.btn(0, false); X.shot(1); X.btn(1, true); X.shot(3); X.drop = true; X.shot(1); });
 const drop1 = await ev(() => ({ held: X.state().held, active: X.h().active }));
@@ -237,6 +255,44 @@ const upGrip = await ev(() => {
 });
 log('rolled grip hand pose', upGrip);
 check('grip pose roll does not tip hand upward', upGrip.dot > 0.9999, upGrip);
+// 9b. while left hand holds an object, right controller's stick walks in 4 directions (no snap-turn)
+await ev(() => {
+  const { App, Game, M4 } = window.__emb;
+  resetWorld(); X.use('both');
+  App.rig.pos = [-22, 0, 24]; App.rig.yaw = 0; App.rig.pitch = 0;
+  X.btn(0, false); X.btn(1, false); X.stick(0, 0);
+  const padL = X.padL;
+  for (let i = 0; i < 2; i++) { padL.buttons[i].pressed = false; padL.buttons[i].value = 0; padL.axes[2] = 0; padL.axes[3] = 0; }
+  const fake = { kind: 'probe', enabled: true, active: true, held: null, pos: [-22, 1.4, 21], pickOff: [0, 0, 0], pickR: 0.35, c: [-22, 1.4, 21], draggable: true, mesh: Game.logMesh, model: M4.translation(-22, 1.4, 21), yaw: 0, off: [0, 0, 0], lift: 0 };
+  window.__probe = fake; Game.objs.push(fake);
+  X.aimL([-22, 1.3, 22.6], [-22, 1.4, 21]);
+  X.aim([-22, 1.3, 22.6], [-22, 1.3, 23.6]);
+  X.shot(3);
+  padL.buttons[0].pressed = true; padL.buttons[0].value = 1; X.shot(1);
+  padL.buttons[0].pressed = false; padL.buttons[0].value = 0; X.shot(1);
+  padL.buttons[1].pressed = true; padL.buttons[1].value = 1; X.shot(2);
+});
+const leftHold = await ev(() => {
+  const h = App.hands[0];
+  return { held: h.held && h.held.kind, mode: h.heldMode, laserOn: h.laserOn, hov: h.hover && h.hover.obj && h.hover.obj.kind, rightHeld: !!App.hands[1].held };
+});
+log('left hand tether grab for walk test', leftHold);
+check('left hand tether-grabs probe for walk test', leftHold.held === 'probe' && leftHold.mode === 'laser' && leftHold.rightHeld === false, leftHold);
+const posA = await ev(() => ({ x: +App.rig.pos[0].toFixed(3), z: +App.rig.pos[2].toFixed(3), yaw: +App.rig.yaw.toFixed(3) }));
+await ev(() => { X.stick(0.9, 0); X.shot(12); X.stick(0, 0); X.shot(2); });
+const posB = await ev(() => ({ x: +App.rig.pos[0].toFixed(3), z: +App.rig.pos[2].toFixed(3), yaw: +App.rig.yaw.toFixed(3) }));
+await ev(() => { X.stick(0, -0.9); X.shot(12); X.stick(0, 0); X.shot(2); });
+const posC = await ev(() => ({ x: +App.rig.pos[0].toFixed(3), z: +App.rig.pos[2].toFixed(3), yaw: +App.rig.yaw.toFixed(3) }));
+log('right stick movement while left holds', { posA, posB, posC });
+check('right stick moves sideways while left hand holds (no snap turn)', posB.x - posA.x > 0.5 && Math.abs(posB.z - posA.z) < 0.08 && Math.abs(posB.yaw - posA.yaw) < 1e-6, { dx: +(posB.x - posA.x).toFixed(3), dz: +(posB.z - posA.z).toFixed(3), dyaw: +(posB.yaw - posA.yaw).toFixed(3) });
+check('right stick moves forward/back while left hand holds (no snap turn)', posC.z - posB.z < -0.5 && Math.abs(posC.x - posB.x) < 0.08 && Math.abs(posC.yaw - posB.yaw) < 1e-6, { dx: +(posC.x - posB.x).toFixed(3), dz: +(posC.z - posB.z).toFixed(3), dyaw: +(posC.yaw - posB.yaw).toFixed(3) });
+await ev(() => {
+  const padL = X.padL;
+  padL.buttons[1].pressed = false; padL.buttons[1].value = 0; X.shot(2);
+  X.use('right'); X.stick(0, 0); X.shot(2);
+  const i = Game.objs.indexOf(window.__probe); if (i >= 0) Game.objs.splice(i, 1);
+  window.__probe = null;
+});
 // 10. mode-specific help: desktop keyboard/mouse only, VR controller-only
 const helpCopy = await ev(() => ({
   desk: HELP_DESKTOP, xr: HELP_XR, dp: DEATH_PROMPT_DESKTOP, xp: DEATH_PROMPT_XR,

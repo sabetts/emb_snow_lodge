@@ -424,7 +424,6 @@ function stepXR(frame, pose, dt) {
     }
     h.btnTrig = trig; h.btnSq = sq; h.stickX = sx; h.stickY = sy;
   }
-  const anyLeft = hands[0].active;
   for (const h of hands) {
     if (!h._seen) {
       // brief pose dropouts hold the last good pose/ray; only a real loss (0.22 s) drops what's held
@@ -475,9 +474,12 @@ function stepXR(frame, pose, dt) {
         }
       }
       if (trigEdge) {
-        h.laserOn = true; h.laserIdle = 0;
         const o = h.hover && h.hover.obj, caps = o ? Game.caps(o) : null;
-        if (caps && caps.click) Game.clickAction(h, o);
+        if (h.laserOn && !caps) { h.laserOn = false; h.laserIdle = 0; }
+        else {
+          h.laserOn = true; h.laserIdle = 0;
+          if (caps && caps.click) Game.clickAction(h, o);
+        }
       }
       if (!h.held && h.laserOn) {
         // the beam stays on for 5 s, and indefinitely while it rests on an interactable target
@@ -489,10 +491,20 @@ function stepXR(frame, pose, dt) {
     h.prevTrig = h.btnTrig; h.prevSq = h.btnSq;
     h.prevGrab = h.btnSq; h.grabInput = h.prevGrab;
   }
-  // movement: left stick walks, right stick snap-turns (single right-handed controller walks with its stick)
+  // movement: left stick walks, right stick snap-turns (single right-handed controller walks with its stick).
+  // while one hand is holding an object, the other hand's stick takes over 4-direction movement instead of turning.
   let mx = 0, my = 0, tx = 0;
-  if (hands[0].active) { mx = hands[0].stickX; my = hands[0].stickY; }
-  if (hands[1].active) { if (anyLeft) tx = hands[1].stickX; else { mx = hands[1].stickX; my = hands[1].stickY; } }
+  const lh = hands[0], rh = hands[1], lGrab = lh.active && !!lh.held, rGrab = rh.active && !!rh.held;
+  if (lh.active && rh.active && (lGrab !== rGrab)) {
+    const mover = lGrab ? rh : lh;
+    mx = mover.stickX; my = mover.stickY;
+  } else {
+    if (lh.active) { mx = lh.stickX; my = lh.stickY; }
+    if (rh.active) {
+      if (lh.active) tx = rh.stickX;
+      else { mx = rh.stickX; my = rh.stickY; }
+    }
+  }
   const dz = 0.18;
   if (Math.abs(mx) < dz) mx = 0; if (Math.abs(my) < dz) my = 0; if (Math.abs(tx) < 0.6) tx = 0;
   if (alive && (mx || my)) {
