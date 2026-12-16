@@ -1,7 +1,7 @@
 // Dynamic objects, gameplay systems, enemies, fireworks, particles, environment + audio state.
 const KETTLE_SPOUT = [0.286, 0.28, 0], CUP_RIM = [0, 0.125, 0], FL_LENS = [0, 0, -0.085];
 // laser tether + interaction tuning
-const TETHER_MIN = 0.35, TETHER_MAX = 4.5, TETHER_SPEED = 1.6, SPIN_SPEED = 2.2;
+const TETHER_MIN = 0.12, TETHER_MAX = 4.5, TETHER_SPEED = 1.6, SPIN_SPEED = 2.2;
 const LASER_IDLE = 3.0, LASER_RANGE = 4.5, JOY_DEAD = 0.2, HAND_REACH = 0.42;
 const ENV = {
   outdoor: { ambSky: [0.15, 0.195, 0.34], ambGround: [0.08, 0.105, 0.19], sunDir: V.norm([-0.45, 0.8, 0.38]), sunCol: [0.3, 0.39, 0.64], fogColor: [0.042, 0.062, 0.125], fog: [22, 94, 0.88] },
@@ -122,10 +122,12 @@ function initGame(renderer, sfx) {
   b = new Geo(); b.push(); b.scale(1.4, 1.4, 1.4);
   b.lathe([[0.043, 0], [0.048, 0.008], [0.048, 0.082]], 14, [0.86, 0.84, 0.78], { capBot: true, capColor: [0.75, 0.73, 0.68] });
   b.lathe([[0.04, 0.082], [0.04, 0.08], [0.037, 0.014]], 14, [0.2, 0.34, 0.55], { inward: true });
-  b.push(); b.translate(0, 0.084, 0); b.rotX(-PI / 2); b.torus(0.048, 0.008, 14, 5, [0.2, 0.34, 0.55]); b.pop();
-  b.push(); b.translate(0.046, 0.05, 0); b.rotX(-PI / 2); b.torus(0.028, 0.008, 10, 4, [0.86, 0.84, 0.78], { arc: PI, start: -PI / 2 }); b.pop();
+  // rolled rim lies flat around the lip (torus is already horizontal around Y - do not stand it upright)
+  b.push(); b.translate(0, 0.084, 0); b.torus(0.048, 0.008, 14, 5, [0.2, 0.34, 0.55]); b.pop();
+  // blue enamel handle: vertical C-arc on the +x side of the cup
+  b.push(); b.translate(0.046, 0.05, 0); b.rotX(-PI / 2); b.torus(0.030, 0.010, 12, 4, [0.2, 0.34, 0.55], { arc: PI, start: -PI / 2 }); b.pop();
   b.pop(); Game.cupMesh = M(b);
-  b = new Geo(); b.cyl(0.052, 0.052, 0.006, 14, [0.17, 0.095, 0.045]); Game.coffeeMesh = M(b);
+  b = new Geo(); b.cyl(0.055, 0.055, 0.006, 14, [0.17, 0.095, 0.045]); Game.coffeeMesh = M(b);
   // flashlight
   b = new Geo();
   b.push(); b.translate(0, 0, 0.13); b.rotX(-PI / 2); b.cyl(0.032, 0.04, 0.26, 10, [0.88, 0.6, 0.1], { topColor: [0.12, 0.12, 0.13] }); b.pop();
@@ -357,20 +359,44 @@ function updateFire(dt, head) {
   }
 }
 function objC(o) { o.c = [o.pos[0] + o.pickOff[0], o.pos[1] + o.pickOff[1], o.pos[2] + o.pickOff[2]]; }
+// anchored carry: the exact grabbed surface point rides the ray anchor; the object keeps its offset from that point
+function anchoredModel(o, hand) {
+  const a = V.add(hand.rayO, V.scale(hand.rayD, hand.grabDist));
+  const spin = hand.spin || 0, off = hand.grabOff || [0, 0, 0];
+  const ro = M4.dir(M4.rotY(spin), off);
+  const yaw = (hand.grabYaw || 0) + spin;
+  let m = M4.mul(M4.translation(a[0] + ro[0], a[1] + ro[1], a[2] + ro[2]), M4.rotY(yaw));
+  const po = o.pickOff;
+  if (po[0] || po[1] || po[2]) m = M4.mul(m, M4.translation(-po[0], -po[1], -po[2]));
+  if (o.kind === 'kettle') m = M4.mul(m, M4.rotZ(-Game.kettle.tip));
+  else if (o.kind === 'cup') m = M4.mul(m, M4.rotX(-Game.cup.tilt));
+  return m;
+}
 function setHeldModel(o, hand) {
   let m;
-  if (hand.xr && hand.heldMode === 'laser') {
-    // tethered on the (filtered) laser ray at hand.grabDist; centre sits on the beam point, upright, spun by the stick
-    const c = V.add(hand.rayO, V.scale(hand.rayD, hand.grabDist));
-    const yaw = (hand.grabYaw || 0) + (hand.spin || 0);
-    m = M4.mul(M4.translation(c[0], c[1], c[2]), M4.rotY(yaw));
-    const po = o.pickOff;
-    if (po[0] || po[1] || po[2]) m = M4.mul(m, M4.translation(-po[0], -po[1], -po[2]));
-    if (o.kind === 'kettle') m = M4.mul(m, M4.rotZ(-Game.kettle.tip));
-    else if (o.kind === 'cup') m = M4.mul(m, M4.rotX(-Game.cup.tilt));
-    o.heldYaw = yaw;
+  if (hand.tether) {
+    m = anchoredModel(o, hand);
+    if (!hand.xr && hand.raise > 0.001) {
+      // desktop SPACE raise: glide toward the old face pose and use the camera-hand pose at full raise (sip layout)
+      let f = M4.mul(hand.mat, M4.translation(o.off[0], o.off[1], o.off[2]));
+      if (o.kind === 'kettle') { f = M4.mul(f, M4.translation(0, 0.04, 0)); f = M4.mul(f, M4.rotZ(-Game.kettle.tip)); }
+      else if (o.kind === 'cup') f = M4.mul(f, M4.rotX(-Game.cup.tilt));
+      if (hand.raise >= 0.998) m = f;
+      else {
+        const ca = M4.point(m, o.pickOff), cf = M4.point(f, o.pickOff);
+        const c = V.lerp(ca, cf, hand.raise);
+        const yaw = (hand.grabYaw || 0) + (hand.spin || 0);
+        let mm = M4.mul(M4.translation(c[0], c[1], c[2]), M4.rotY(yaw));
+        const po = o.pickOff;
+        if (po[0] || po[1] || po[2]) mm = M4.mul(mm, M4.translation(-po[0], -po[1], -po[2]));
+        if (o.kind === 'kettle') mm = M4.mul(mm, M4.rotZ(-Game.kettle.tip));
+        else if (o.kind === 'cup') mm = M4.mul(mm, M4.rotX(-Game.cup.tilt));
+        m = mm;
+      }
+      o.heldYaw = hand.yaw;
+    } else o.heldYaw = (hand.grabYaw || 0) + (hand.spin || 0);
   } else {
-    // carried in the hand (XR squeeze) or near the crosshair (desktop): follows the hand matrix
+    // carried in the hand (XR squeeze): follows the grip matrix
     const H = hand.mat;
     m = M4.mul(H, M4.translation(o.off[0], o.off[1], o.off[2]));
     if (o.kind === 'kettle') { m = M4.mul(m, M4.translation(0, 0.04, 0)); m = M4.mul(m, M4.rotZ(-Game.kettle.tip)); }
@@ -499,7 +525,7 @@ Game.releaseHands = function (returnHome) {
   for (const h of Game.hands) {
     h.held = null; h.heldMode = null; h.grabBtn = null; h.laserOn = false; h.laserIdle = 0; h.grabDist = 0; h.spin = 0; h.grabYaw = 0;
     h.joyX = 0; h.joyY = 0; h.grabInput = false; h.prevGrab = false; h.btnTrig = false; h.btnSq = false; h.prevTrig = false; h.prevSq = false;
-    h._stale = false; h.grace = 0; h.flt = null; h.holdDist = 0.48;
+    h._stale = false; h.grace = 0; h.flt = null; h.tether = false; h.grabOff = [0, 0, 0];
   }
 };
 
@@ -531,17 +557,20 @@ Game.grabObject = function (hand, o, mode, btn, hitT) {
   if (!o || o.held || hand.held || o.draggable === false) return false;
   o.held = hand; hand.held = o; hand.heldMode = mode; hand.grabBtn = btn || 'trigger';
   hand.laserOn = false; hand.laserIdle = 0; hand.joyX = 0; hand.joyY = 0;
-  if (mode === 'laser') {
-    hand.grabDist = clamp((hitT || 0) + (o.pickR || 0.2), TETHER_MIN, TETHER_MAX);
+  if (mode === 'laser' || !hand.xr) {
+    // anchor on the exact point the ray hit; the centre keeps its world offset from that point -> zero snap at grab
+    hand.tether = true;
+    hand.grabDist = Math.min(hitT || 0, TETHER_MAX);
+    const P = V.add(hand.rayO, V.scale(hand.rayD, hand.grabDist));
+    hand.grabOff = V.sub(o.c, P);
     hand.grabYaw = o.kind === 'flash' ? yawTo(hand.rayD[0], hand.rayD[2]) : (o.yaw || 0);
-    hand.spin = 0; hand.laserOn = true;
-  } else if (!hand.xr) {
-    // desktop: keep the item at the distance it was grabbed along the crosshair ray (wheel pushes/pulls)
-    hand.holdDist = clamp((hitT || 0.48) + (o.pickR || 0.2), TETHER_MIN, TETHER_MAX);
+    hand.spin = 0;
+    if (mode === 'laser') hand.laserOn = true;
+  } else {
+    hand.tether = false;
   }
   if (o.kind === 'kettle') Game.kettle.onStove = false;
   else if (o.kind === 'cup') Game.cup.underFilter = false;
-  else if (o.kind === 'gem') o.yaw = 0;
   Game.sfx.grab();
   return true;
 };
@@ -572,7 +601,7 @@ Game.onTriggerUp = function (hand) { Game.releaseHeld(hand); };
 Game.releaseHeld = function (hand) {
   const o = hand.held; if (!o) return;
   hand.held = null; o.held = null;
-  hand.heldMode = null; hand.grabBtn = null;
+  hand.heldMode = null; hand.grabBtn = null; hand.tether = false;
   hand.laserOn = false; hand.laserIdle = 0; hand.spin = 0; hand.joyX = 0; hand.joyY = 0;
   if (Game.death.state !== 'alive') { dropToFloor(o, hand); if (o.kind === 'kettle') Game.kettle.onStove = false; if (o.kind === 'cup') Game.cup.underFilter = false; return; }
   const hp = o.pos;
@@ -901,7 +930,7 @@ function kill(cause) {
   // drop whatever is held and cancel laser / tether state
   for (const h of Game.hands) {
     if (h.held) { const o = h.held; h.held = null; o.held = null; dropToFloor(o, h); if (o.kind === 'kettle') Game.kettle.onStove = false; if (o.kind === 'cup') Game.cup.underFilter = false; }
-    h.heldMode = null; h.grabBtn = null; h.laserOn = false; h.laserIdle = 0; h.spin = 0; h.joyX = 0; h.joyY = 0;
+    h.heldMode = null; h.grabBtn = null; h.tether = false; h.laserOn = false; h.laserIdle = 0; h.spin = 0; h.joyX = 0; h.joyY = 0;
     h.btnTrig = false; h.btnSq = false; h.prevTrig = false; h.prevSq = false;
   }
 }
@@ -932,8 +961,8 @@ function resetWorld() {
   Z.lastX = undefined; Z.lastZ = undefined; Z.stuckT = 0; Z.side = 1;
   for (const h of Game.hands) {
     h.held = null; h.heldMode = null; h.grabBtn = null; h.laserOn = false; h.laserIdle = 0; h.grabDist = 0; h.spin = 0; h.grabYaw = 0;
-    h.joyX = 0; h.joyY = 0; h.grabInput = false; h.prevGrab = false; h.prevTrig = false; h.prevSq = false; h.btnTrig = false; h.btnSq = false;
-    h.raise = 0; h.flt = null; h.holdDist = 0.48;
+    h.tether = false; h.grabOff = [0, 0, 0]; h.joyX = 0; h.joyY = 0; h.grabInput = false; h.prevGrab = false; h.prevTrig = false; h.prevSq = false; h.btnTrig = false; h.btnSq = false;
+    h.raise = 0; h.flt = null;
   }
   for (const tl of World.tellers) { tl.timer = 0; tl.alpha = 0; tl.alphaDraw = 0; }
   Game.warmFlash = 0; Game.shake = 0; Game.acc = {};

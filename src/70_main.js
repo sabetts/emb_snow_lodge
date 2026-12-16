@@ -19,15 +19,15 @@ function boot() {
   App.rig.pos[1] = 0;
   const mkHand = (id) => ({
     id, active: false, held: null, hover: null, prevGrab: false, stickX: 0, stickY: 0, mat: M4.create(), pos: [0, 0, 0], rayO: [0, 0, 0], rayD: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0],
-    heldMode: null, grabBtn: null, laserOn: false, laserIdle: 0, grabDist: 0, spin: 0, grabYaw: 0, joyX: 0, joyY: 0, flt: null,
-    btnTrig: false, btnSq: false, prevTrig: false, prevSq: false, holdDist: 0.48, raise: 0, _seen: false, grace: 0, _stale: false,
+    heldMode: null, grabBtn: null, tether: false, grabOff: [0, 0, 0], laserOn: false, laserIdle: 0, grabDist: 0, spin: 0, grabYaw: 0, joyX: 0, joyY: 0, flt: null,
+    btnTrig: false, btnSq: false, prevTrig: false, prevSq: false, raise: 0, _seen: false, grace: 0, _stale: false,
   });
   App.hands = [mkHand('left'), mkHand('right')];
   Game.hands = App.hands;
   Game.onRespawn = () => {
     App.rig.pos = L.spawn.slice(); App.rig.pos[1] = 0; App.rig.yaw = L.spawnYaw; App.rig.pitch = 0;
     App.keys = {}; App.mouseDown = false; App.mouseBtn = -1; App.xr.turnCd = 0.4;
-    for (const h of App.hands) { h.flt = null; h.laserOn = false; h.laserIdle = 0; h.joyX = 0; h.joyY = 0; h.btnTrig = false; h.btnSq = false; h.prevTrig = false; h.prevSq = false; }
+    for (const h of App.hands) { h.flt = null; h.laserOn = false; h.laserIdle = 0; h.joyX = 0; h.joyY = 0; h.btnTrig = false; h.btnSq = false; h.prevTrig = false; h.prevSq = false; h.tether = false; }
   };
   App.view = { eye: [0, 1.66, 3.2], fwd: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0] };
 
@@ -76,7 +76,7 @@ function boot() {
     if (!h) return;
     e.preventDefault();
     const px = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
-    h.holdDist = clamp((h.holdDist === undefined ? 0.48 : h.holdDist) - px * 0.0015, TETHER_MIN, TETHER_MAX);
+    h.grabDist = clamp((h.grabDist === undefined ? 0.48 : h.grabDist) - px * 0.0015, TETHER_MIN, TETHER_MAX);
   }, { passive: false });
   window.addEventListener('keydown', (e) => {
     if (!App.started) return;
@@ -170,12 +170,12 @@ function stepDesktop(dt) {
     if (grab && !h.prevGrab) Game.onTriggerDown(h);
     else if (!grab && h.prevGrab) Game.onTriggerUp(h);
     h.prevGrab = grab;
-    // pose from the post-edge held state so a fresh grab uses its new holdDist on the very same frame
+    // pose from the post-edge state so raised/face offsets and grab anchors apply on the very same frame
     const raise = K.Space ? 1 : 0;
     h.raise = damp(h.raise || 0, raise, 14, dt);
     const rp = h.raise, side = hi === 0 ? -1 : 1;
-    // carried items ride the crosshair at their held distance so placing/aiming is intuitive on desktop
-    const ro = h.held ? side * 0.06 : side * 0.27, rf = h.held ? (h.holdDist === undefined ? 0.48 : h.holdDist) : 0.5, ru = 0.2;
+    // hand/raise pose around the eye (held items use their ray anchor instead; this drives the SPACE raise target)
+    const ro = h.held ? side * 0.06 : side * 0.27, rf = 0.5, ru = 0.2;
     const hx = lerp(eye[0] + fwd[0] * rf + right[0] * ro - up[0] * ru, eye[0] + fwd[0] * 0.10 - up[0] * 0.16, rp);
     const hy = lerp(eye[1] + fwd[1] * rf + right[1] * ro - up[1] * ru, eye[1] + fwd[1] * 0.10 - up[1] * 0.16, rp);
     const hz = lerp(eye[2] + fwd[2] * rf + right[2] * ro - up[2] * ru, eye[2] + fwd[2] * 0.10 - up[2] * 0.16, rp);
@@ -253,7 +253,7 @@ async function enterVR() {
     xr.session = session; xr.layer = layer; xr.refSpace = refSpace; xr.yOff = yOff; xr.active = true; xr.last = 0; xr.turnCd = 0; xr.turnLatch = false; xr.pending = false;
     // put down anything held on desktop before handing control to the controllers
     Game.releaseHands(false);
-    for (const h of App.hands) { h.active = false; h.held = null; h.heldMode = null; h.grabBtn = null; h.prevGrab = false; h.grabInput = false; h.btnTrig = false; h.btnSq = false; h.prevTrig = false; h.prevSq = false; h.laserOn = false; h.laserIdle = 0; h.grabDist = 0; h.spin = 0; h.grabYaw = 0; h.joyX = 0; h.joyY = 0; h.stickX = 0; h.stickY = 0; h.raise = 0; h._seen = false; h.grace = 0; h._stale = false; h.flt = null; h.holdDist = 0.48; h.hover = null; }
+    for (const h of App.hands) { h.active = false; h.held = null; h.heldMode = null; h.grabBtn = null; h.tether = false; h.grabOff = [0, 0, 0]; h.prevGrab = false; h.grabInput = false; h.btnTrig = false; h.btnSq = false; h.prevTrig = false; h.prevSq = false; h.laserOn = false; h.laserIdle = 0; h.grabDist = 0; h.spin = 0; h.grabYaw = 0; h.joyX = 0; h.joyY = 0; h.stickX = 0; h.stickY = 0; h.raise = 0; h._seen = false; h.grace = 0; h._stale = false; h.flt = null; h.hover = null; }
     App.mouseDown = false; App.dragging = false; App.keys = {};
     if (document.exitPointerLock && document.pointerLockElement) document.exitPointerLock();
     App.ui.startEl.classList.add('hide');
@@ -263,7 +263,7 @@ async function enterVR() {
     session.addEventListener('end', () => {
       xr.active = false; xr.session = null; xr.layer = null; xr.refSpace = null;
       Game.releaseHands(false);
-      for (const h of App.hands) { h.active = false; h.held = null; h.heldMode = null; h.grabBtn = null; h.prevGrab = false; h.grabInput = false; h.btnTrig = false; h.btnSq = false; h.prevTrig = false; h.prevSq = false; h.laserOn = false; h.laserIdle = 0; h.grabDist = 0; h.spin = 0; h.grabYaw = 0; h.joyX = 0; h.joyY = 0; h.stickX = 0; h.stickY = 0; h.raise = 0; h._seen = false; h.grace = 0; h._stale = false; h.flt = null; h.holdDist = 0.48; h.hover = null; }
+      for (const h of App.hands) { h.active = false; h.held = null; h.heldMode = null; h.grabBtn = null; h.tether = false; h.grabOff = [0, 0, 0]; h.prevGrab = false; h.grabInput = false; h.btnTrig = false; h.btnSq = false; h.prevTrig = false; h.prevSq = false; h.laserOn = false; h.laserIdle = 0; h.grabDist = 0; h.spin = 0; h.grabYaw = 0; h.joyX = 0; h.joyY = 0; h.stickX = 0; h.stickY = 0; h.raise = 0; h._seen = false; h.grace = 0; h._stale = false; h.flt = null; h.hover = null; }
       App.lastDesktopT = performance.now();
       App.ui.vrbtn.textContent = 'Enter VR'; App.ui.vrbtn.style.display = 'block';
       App.ui.dot.style.display = 'block'; App.ui.hint.style.display = '';
