@@ -235,92 +235,105 @@ function addCandle(g, flameGeo, x, y, z, h) {
 }
 
 // ---------- cyclists (NPC) ----------
-function localToWorld(x, z, yaw, lx, ly, lz) {
-  const c = Math.cos(yaw), s = Math.sin(yaw);
-  return [x + c * lx + s * lz, ly, z - s * lx + c * lz];
-}
-function addCyclist(g, x, z, yaw, pose, o) {
+function buildCyclistParts(x, z, yaw, pose, o) {
   o = o || {};
   const skin = o.skin || [0.72, 0.52, 0.40], top = o.top || [0.7, 0.2, 0.15], bottom = o.bottom || [0.08, 0.09, 0.12];
   const hat = o.hat || [0.15, 0.15, 0.18], shoe = o.shoe || [0.1, 0.1, 0.11];
   const y0 = pose === 'soak' ? -0.42 : 0, oy = o.yOffset || 0;
-  g.push(); g.translate(x, oy, z); g.rotY(yaw);
   const seated = pose === 'sit';
   const hipY = (seated ? 0.52 : 0.90) + y0, hipZ = seated ? 0.06 : 0;
-  const shoY = hipY + (seated ? 0.50 : 0.54) - (seated ? 0.0 : 0.0), shoZ = seated ? 0.0 : 0;
-  const headY = shoY + 0.22 + (seated ? 0.02 : 0.02), headZ = seated ? -0.03 : 0.0;
+  const shoY = hipY + (seated ? 0.50 : 0.54), shoZ = 0;
+  const headY = shoY + 0.22 + 0.02, headZ = seated ? -0.03 : 0.0;
   const lean = o.lean || 0;
-  // torso
-  g.tube([0, hipY, hipZ + (o.lean ? -lean * 0.3 : 0)], [0, shoY, shoZ - (lean ? lean * 0.3 : 0)], 0.16, top, 8, 0.195, false);
-  if (!seated) { g.push(); g.translate(0, hipY - 0.02, 0); g.scale(1.05, 0.5, 0.82); g.sphere(0.2, 8, 5, bottom); g.pop(); }
-  // head
-  g.push(); g.translate(0, headY, headZ); g.sphere(0.115, 9, 6, skin); g.pop();
-  if (o.beard) { g.push(); g.translate(0, headY - 0.075, headZ - 0.075); g.scale(1.0, 0.85, 0.75); g.sphere(0.085, 7, 5, o.beard); g.pop(); }
-  // hat
+  const hip = [0, hipY, hipZ];
+  // torso, pivoted at the hips
+  const torso = new Geo();
+  torso.translate(-hip[0], -hip[1], -hip[2]);
+  torso.tube([0, hipY, hipZ + (o.lean ? -lean * 0.3 : 0)], [0, shoY, shoZ - (lean ? lean * 0.3 : 0)], 0.16, top, 8, 0.195, false);
+  if (!seated) { torso.push(); torso.translate(0, hipY - 0.02, 0); torso.scale(1.05, 0.5, 0.82); torso.sphere(0.2, 8, 5, bottom); torso.pop(); }
+  // head, pivoted at the neck
+  const neck = [0, shoY + 0.14, shoZ];
+  const head = new Geo();
+  head.translate(-neck[0], -neck[1], -neck[2]);
+  head.push(); head.translate(0, headY, headZ); head.sphere(0.115, 9, 6, skin); head.pop();
+  if (o.beard) { head.push(); head.translate(0, headY - 0.075, headZ - 0.075); head.scale(1.0, 0.85, 0.75); head.sphere(0.085, 7, 5, o.beard); head.pop(); }
   if (o.hatType === 'cap') {
-    g.push(); g.translate(0, headY + 0.06, headZ); g.scale(1.06, 0.6, 1.06); g.sphere(0.115, 8, 4, hat); g.pop();
-    g.push(); g.translate(0, headY + 0.055, headZ - 0.15); g.box(0.16, 0.022, 0.13, hat); g.pop();
+    head.push(); head.translate(0, headY + 0.06, headZ); head.scale(1.06, 0.6, 1.06); head.sphere(0.115, 8, 4, hat); head.pop();
+    head.push(); head.translate(0, headY + 0.055, headZ - 0.15); head.box(0.16, 0.022, 0.13, hat); head.pop();
   } else if (o.hatType === 'helmet') {
-    g.push(); g.translate(0, headY + 0.045, headZ); g.scale(1.12, 0.72, 1.18); g.sphere(0.12, 9, 5, hat); g.pop();
-    g.push(); g.translate(0, headY + 0.075, headZ); g.box(0.05, 0.13, 0.28, o.hat2 || [0.9, 0.85, 0.7]); g.pop();
+    head.push(); head.translate(0, headY + 0.045, headZ); head.scale(1.12, 0.72, 1.18); head.sphere(0.12, 9, 5, hat); head.pop();
+    head.push(); head.translate(0, headY + 0.075, headZ); head.box(0.05, 0.13, 0.28, o.hat2 || [0.9, 0.85, 0.7]); head.pop();
   } else if (o.hatType === 'beanie') {
-    g.push(); g.translate(0, headY + 0.055, headZ); g.scale(1.05, 0.8, 1.05); g.sphere(0.115, 8, 4, hat); g.pop();
-    g.push(); g.translate(0, headY + 0.03, headZ); g.torus(0.115, 0.022, 10, 4, sh(hat, 0.75)); g.pop();
+    head.push(); head.translate(0, headY + 0.055, headZ); head.scale(1.05, 0.8, 1.05); head.sphere(0.115, 8, 4, hat); head.pop();
+    head.push(); head.translate(0, headY + 0.03, headZ); head.torus(0.115, 0.022, 10, 4, sh(hat, 0.75)); head.pop();
   } else if (o.hatType === 'towel') {
-    g.push(); g.translate(0, headY + 0.08, headZ); g.box(0.2, 0.12, 0.2, [0.88, 0.84, 0.72]); g.pop();
-    g.push(); g.translate(0.1, headY + 0.02, headZ); g.box(0.1, 0.2, 0.06, [0.88, 0.84, 0.72]); g.pop();
+    head.push(); head.translate(0, headY + 0.08, headZ); head.box(0.2, 0.12, 0.2, [0.88, 0.84, 0.72]); head.pop();
+    head.push(); head.translate(0.1, headY + 0.02, headZ); head.box(0.1, 0.2, 0.06, [0.88, 0.84, 0.72]); head.pop();
   } else if (o.hatType === 'shades') {
-    g.push(); g.translate(0, headY + 0.02, headZ - 0.108); g.box(0.19, 0.035, 0.03, [0.03, 0.03, 0.04]); g.pop();
+    head.push(); head.translate(0, headY + 0.02, headZ - 0.108); head.box(0.19, 0.035, 0.03, [0.03, 0.03, 0.04]); head.pop();
   }
-  // arms
-  const arm = (s, elbow, hand, colSleeve, colFore) => {
+  // each arm is its own mesh pivoted at the shoulder, so it can gesture while holding its prop
+  const makeArm = (s, elbow, hand, colSleeve, colFore, propFn) => {
     const shp = [s * 0.195, shoY - 0.04, shoZ];
     const el = [s * elbow[0], elbow[1] + y0, elbow[2]], hd = [s * hand[0], hand[1] + y0, hand[2]];
+    const g = new Geo();
+    g.translate(-shp[0], -shp[1], -shp[2]);
     g.push(); g.translate(shp[0], shp[1], shp[2]); g.sphere(0.075, 7, 4, colSleeve); g.pop();
     g.tube(shp, el, 0.062, colSleeve, 6, 0.052, false);
     g.tube(el, hd, 0.048, colFore, 6, 0.042, false);
     g.push(); g.translate(hd[0], hd[1], hd[2]); g.sphere(0.05, 6, 4, skin); g.pop();
+    if (propFn) propFn(g);
+    return { geo: g, shoulder: shp };
   };
   const sleeve = o.longSleeve ? top : skin;
+  let armL, armR;
   if (seated) {
-    arm(-1, [0.27, 0.76, -0.10], [0.13, 0.62, -0.32], o.longSleeve ? top : top, skin);
-    arm(1, [0.27, 0.76, -0.10], [0.13, 0.62, -0.32], top, skin);
+    armL = makeArm(-1, [0.27, 0.76, -0.10], [0.13, 0.62, -0.32], top, skin);
+    armR = makeArm(1, [0.27, 0.76, -0.10], [0.13, 0.62, -0.32], top, skin);
   } else if (pose === 'soak') {
-    arm(-1, [0.32, 1.02, -0.05], [0.24, 0.84, -0.3], top, skin);
-    arm(1, [0.32, 1.02, -0.05], [0.24, 0.84, -0.3], top, skin);
+    armL = makeArm(-1, [0.32, 1.02, -0.05], [0.24, 0.84, -0.3], top, skin);
+    armR = makeArm(1, [0.32, 1.02, -0.05], [0.24, 0.84, -0.3], top, skin);
   } else if (pose === 'dj') {
-    arm(-1, [0.34, 1.3, -0.12], [0.12, 1.08, -0.42], top, sleeve);
-    arm(1, [0.36, 1.62, -0.04], [0.30, 1.86, -0.02], top, sleeve);
-    g.push(); g.translate(0.30, 1.92, -0.02); g.rotZ(0.3); g.torus(0.1, 0.028, 10, 4, [0.9, 0.3, 0.7]); g.pop();
-    g.push(); g.translate(0.30, 1.92, -0.02); g.box(0.22, 0.05, 0.05, [0.12, 0.12, 0.14]); g.pop();
+    armL = makeArm(-1, [0.34, 1.3, -0.12], [0.12, 1.08, -0.42], top, sleeve);
+    armR = makeArm(1, [0.36, 1.62, -0.04], [0.30, 1.86, -0.02], top, sleeve, (g) => {
+      g.push(); g.translate(0.30, 1.92, -0.02); g.rotZ(0.3); g.torus(0.1, 0.028, 10, 4, [0.9, 0.3, 0.7]); g.pop();
+      g.push(); g.translate(0.30, 1.92, -0.02); g.box(0.22, 0.05, 0.05, [0.12, 0.12, 0.14]); g.pop();
+    });
   } else if (pose === 'fix') {
-    arm(-1, [0.32, 1.12, -0.10], [0.20, 0.95, -0.36], top, skin);
-    arm(1, [0.32, 1.14, -0.14], [0.26, 0.98, -0.40], top, skin);
-    g.tube([0.26, 0.98, -0.42], [0.34, 1.06, -0.5], 0.018, PAL.steel, 5, 0.01, true);
+    armL = makeArm(-1, [0.32, 1.12, -0.10], [0.20, 0.95, -0.36], top, skin);
+    armR = makeArm(1, [0.32, 1.14, -0.14], [0.26, 0.98, -0.40], top, skin, (g) => {
+      g.tube([0.26, 0.98, -0.42], [0.34, 1.06, -0.5], 0.018, PAL.steel, 5, 0.01, true);
+    });
   } else {
     // stand: one hand holds a bottle
-    arm(-1, [0.30, 1.12, 0.02], [0.26, 0.92, -0.08], top, sleeve);
-    arm(1, [0.30, 1.12, 0.02], [0.20, 1.0, -0.26], top, sleeve);
-    if (o.bottle) { g.push(); g.translate(0.20, 1.06, -0.32); g.rotX(-0.5); g.cyl(0.04, 0.035, 0.2, 7, o.bottle); g.pop(); }
+    armL = makeArm(-1, [0.30, 1.12, 0.02], [0.26, 0.92, -0.08], top, sleeve);
+    armR = makeArm(1, [0.30, 1.12, 0.02], [0.20, 1.0, -0.26], top, sleeve, (g) => {
+      if (o.bottle) { g.push(); g.translate(0.20, 1.06, -0.32); g.rotX(-0.5); g.cyl(0.04, 0.035, 0.2, 7, o.bottle); g.pop(); }
+    });
   }
-  // legs
+  // legs/shoes stay in the root frame so feet do not slide while the torso gestures
+  const lower = new Geo();
   if (seated) {
     for (const s of [-1, 1]) {
-      g.tube([s * 0.09, hipY, hipZ - 0.02], [s * 0.115, 0.54, -0.38], 0.085, bottom, 7, 0.07, false);
-      g.tube([s * 0.115, 0.54, -0.38], [s * 0.115, 0.10, -0.44], 0.062, bottom, 7, 0.05, false);
-      g.push(); g.translate(s * 0.115, 0.06, -0.48); g.box(0.095, 0.09, 0.26, shoe); g.pop();
+      lower.tube([s * 0.09, hipY, hipZ - 0.02], [s * 0.115, 0.54, -0.38], 0.085, bottom, 7, 0.07, false);
+      lower.tube([s * 0.115, 0.54, -0.38], [s * 0.115, 0.10, -0.44], 0.062, bottom, 7, 0.05, false);
+      lower.push(); lower.translate(s * 0.115, 0.06, -0.48); lower.box(0.095, 0.09, 0.26, shoe); lower.pop();
     }
   } else if (pose !== 'soak') {
     for (const s of [-1, 1]) {
       const step = (pose === 'dj') ? s * 0.12 : 0;
-      g.tube([s * 0.095, hipY - 0.03, 0], [s * 0.11, hipY * 0.5, -0.03 + step], 0.085, bottom, 7, 0.068, false);
-      g.tube([s * 0.11, hipY * 0.5, -0.03 + step], [s * 0.11, 0.10, 0.0 - step], 0.06, bottom, 7, 0.05, false);
-      g.push(); g.translate(s * 0.11, 0.05, -0.05 - step); g.box(0.095, 0.09, 0.26, shoe); g.pop();
+      lower.tube([s * 0.095, hipY - 0.03, 0], [s * 0.11, hipY * 0.5, -0.03 + step], 0.085, bottom, 7, 0.068, false);
+      lower.tube([s * 0.11, hipY * 0.5, -0.03 + step], [s * 0.11, 0.10, 0.0 - step], 0.06, bottom, 7, 0.05, false);
+      lower.push(); lower.translate(s * 0.11, 0.05, -0.05 - step); lower.box(0.095, 0.09, 0.26, shoe); lower.pop();
     }
   }
-  g.pop();
-  const hw = localToWorld(x, z, yaw, 0, headY + 0.42 + oy, headZ);
-  return hw;
+  return {
+    base: M4.mul(M4.translation(x, oy, z), M4.rotY(yaw)),
+    hip, neck,
+    shoulders: { armL: armL.shoulder, armR: armR.shoulder },
+    bubbleLocal: [0, headY + 0.42 - neck[1], headZ - neck[2]],
+    geo: { lower, torso, head, armL: armL.geo, armR: armR.geo },
+  };
 }
 
 // ---------- lodge ----------

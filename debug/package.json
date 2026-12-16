@@ -11,6 +11,7 @@
     "cave": "node cave.mjs",
     "rave": "node rave.mjs",
     "statue": "node statue.mjs",
+    "story": "node story.mjs",
     "audio": "node audio.mjs",
     "visual": "node visual.mjs",
     "tour": "node tour.mjs"

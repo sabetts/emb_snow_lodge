@@ -427,8 +427,13 @@ function buildWorld(renderer) {
   colCircle(-5.4, 10.9, 0.2); colCircle(5.6, 9.6, 0.2); colCircle(6.2, 20.6, 0.2); colCircle(-6.4, 22.6, 0.2); colCircle(8.6, 31.8, 0.2); colCircle(3.6, 34.6, 0.2);
   // NPCs (war-story tellers)
   const teller = (name, x, z, yaw, pose, o) => {
-    const head = addCyclist(g, x, z, yaw, pose, o);
-    World.tellers.push({ name, head, pos: [x, 0, z] });
+    const rig = buildCyclistParts(x, z, yaw, pose, o);
+    const parts = {};
+    for (const k of ['lower', 'torso', 'head', 'armL', 'armR']) {
+      const geo = rig.geo[k];
+      parts[k] = geo.pos.length ? renderer.createMesh(geo.data()) : null;
+    }
+    World.tellers.push({ name, head: [x, 1.6, z], pos: [x, 0, z], yaw, pose, rig, parts });
     if (pose !== 'sit' && pose !== 'soak') colCircle(x, z, 0.42);
   };
   teller('Moth', -3.9, -2.7, -1.18, 'sit', { top: [0.55, 0.30, 0.12], bottom: [0.10, 0.11, 0.14], hatType: 'cap', hat: [0.12, 0.2, 0.16], skin: [0.66, 0.46, 0.34], beard: [0.25, 0.16, 0.1], longSleeve: true });

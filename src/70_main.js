@@ -555,6 +555,15 @@ function renderEye(viewProj, eye, camRight, camUp, camFwd) {
   gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.BLEND);
   // static world
   R.drawMesh(M.world, M4_IDENTITY);
+  // animated story tellers (body, head, two arms; lower legs share the root transform)
+  for (const tl of World.tellers) {
+    const pm = tl.mats, pt = tl.parts;
+    if (pt.lower) R.drawMesh(pt.lower, pm.lower);
+    if (pt.torso) R.drawMesh(pt.torso, pm.torso);
+    if (pt.head) R.drawMesh(pt.head, pm.head);
+    if (pt.armL) R.drawMesh(pt.armL, pm.armL);
+    if (pt.armR) R.drawMesh(pt.armR, pm.armR);
+  }
   R.drawMesh(M.glow, M4_IDENTITY, { unlit: true });
   // dynamic warm glow (igloo candles + stove firebox)
   const fl = fireFlicker();

@@ -165,7 +165,12 @@ function initGame(renderer, sfx) {
     s.h = s.w * cv.height / cv.width;
   }
   // tellers
-  for (const t of World.tellers) { t.lines = STORIES[t.name] || ['...']; t.idx = (Math.random() * t.lines.length) | 0; t.timer = 0; t.tex = null; t.alpha = 0; t.model = M4.create(); t.w = 1.3; t.h = 0.44; }
+  for (const t of World.tellers) {
+    t.lines = STORIES[t.name] || ['...']; t.idx = (Math.random() * t.lines.length) | 0; t.timer = 0; t.tex = null; t.alpha = 0; t.alphaDraw = 0; t.model = M4.create(); t.w = 1.3; t.h = 0.44;
+    t.talk = 0; t.storyT = 0;
+    t.mats = { lower: M4.create(), torso: M4.create(), head: M4.create(), armL: M4.create(), armR: M4.create() };
+    poseTeller(t);
+  }
   // death texts (one caption per actual cause; no puzzle advice)
   Game.deathTex = {
     yetiLight: renderer.makeTexture(makeDeathCanvas('yeti', 'light')),
@@ -945,6 +950,88 @@ function updateLights() {
 }
 
 // ---------- stories ----------
+const TELLER_ANIM = {
+  Moth: { phase: 0.0, arm: 'armR', armAmp: 0.82, arm2Amp: 0.11, arm2Rate: 0.83, bodyAmp: 0.055, bobAmp: 0.010, nodAmp: 0.12, speed: 1.70, roll: 0.32 },
+  Rusty: { phase: 1.25, arm: 'armL', armAmp: 0.78, arm2Amp: 0.10, arm2Rate: 0.77, bodyAmp: 0.045, bobAmp: 0.009, nodAmp: 0.10, speed: 1.25, roll: 0.30 },
+  Pannier: { phase: 2.15, arm: 'armL', armAmp: 0.95, arm2Amp: 0.16, arm2Rate: 0.90, bodyAmp: 0.050, bobAmp: 0.010, nodAmp: 0.11, speed: 1.85, roll: 0.28 },
+  Soak: { phase: 3.35, arm: 'both', armAmp: 1.02, arm2Amp: 0.07, arm2Rate: 0.80, bodyAmp: 0.035, bobAmp: 0.009, nodAmp: 0.10, speed: 1.30, roll: 0.25 },
+  Mud: { phase: 4.20, arm: 'armR', armAmp: 0.95, arm2Amp: 0.12, arm2Rate: 0.86, bodyAmp: 0.050, bobAmp: 0.011, nodAmp: 0.12, speed: 1.62, roll: 0.30 },
+  Bassline: { phase: 0.55, arm: 'armR', armAmp: 0.22, arm2Amp: 0.10, arm2Rate: 0.80, bodyAmp: 0.040, bobAmp: 0.012, nodAmp: 0.10, speed: 1.40, roll: 0.20, beat: 2.1 },
+  _default: { phase: 0, arm: 'armR', armAmp: 0.70, arm2Amp: 0.10, arm2Rate: 0.80, bodyAmp: 0.040, bobAmp: 0.009, nodAmp: 0.10, speed: 1.50, roll: 0.28 },
+};
+function poseTellerArm(t, side, main, bodyM, A, w, p, open, v) {
+  const rig = t.rig, sh = rig.shoulders[side], hip = rig.hip, s = side === 'armL' ? -1 : 1;
+  let pitch = 0, roll = 0, yaw = 0;
+  if (A.beat) {
+    const bp = p * A.beat * TAU;
+    if (main) {
+      const b = Math.sin(bp);
+      pitch = w * (0.04 + 0.05 * open + 0.035 * b);
+      roll = w * (0.16 * b + s * 0.06 + s * 0.06 * open);
+    } else {
+      const b = Math.max(0, Math.sin(bp + 1.3));
+      pitch = w * (0.04 + 0.10 * b + 0.05 * open);
+      roll = s * w * 0.06;
+    }
+  } else if (A.arm === 'both') {
+    const ph = A.phase + (side === 'armL' ? 0 : PI);
+    const beat = Math.max(0, Math.sin(p * A.speed + ph));
+    pitch = w * A.armAmp * (0.34 + 0.34 * beat + 0.32 * open);
+    roll = s * w * A.armAmp * (A.roll || 0.2) * (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(p * A.speed * 0.8 + ph + 0.8)));
+    yaw = w * 0.08 * Math.sin(p * A.speed * 0.7 + ph + 1.3);
+  } else if (main) {
+    const beat = Math.max(0, Math.sin(p * A.speed + A.phase));
+    pitch = w * A.armAmp * (0.35 + 0.30 * beat + 0.35 * open) * v;
+    roll = s * w * A.armAmp * (A.roll || 0.2) * (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(p * A.speed * 0.8 + A.phase + 0.8)));
+    yaw = w * 0.10 * Math.sin(p * A.speed * 0.7 + A.phase + 1.3);
+  } else {
+    const beat = Math.max(0, Math.sin(p * A.speed * A.arm2Rate + A.phase + 2.1));
+    pitch = w * A.arm2Amp * (0.18 + 0.30 * beat + 0.20 * open);
+    roll = s * w * A.arm2Amp * 0.5 * (0.3 + 0.7 * (0.5 + 0.5 * Math.sin(p * A.speed * A.arm2Rate * 0.8 + A.phase + 0.5)));
+  }
+  const off = [sh[0] - hip[0], sh[1] - hip[1], sh[2] - hip[2]];
+  const delta = M4.mul(M4.mul(M4.rotZ(roll), M4.rotX(pitch)), M4.rotY(yaw));
+  M4.copy(M4.mul(M4.mul(bodyM, M4.translation(off[0], off[1], off[2])), delta), t.mats[side]);
+}
+function poseTeller(t) {
+  const rig = t.rig, mats = t.mats, A = TELLER_ANIM[t.name] || TELLER_ANIM._default;
+  const w = t.talk || 0, p = t.storyT || 0, ph = A.phase || 0, v = 0.85 + 0.07 * ((t.idx | 0) % 4);
+  const open = smoothstep(0.05, 0.7, p) * (1 - smoothstep(2.4, 3.8, p));
+  M4.copy(rig.base, mats.lower);
+  const hip = rig.hip;
+  let lean, roll, bob;
+  if (A.beat) {
+    const bp = p * A.beat * TAU, b = Math.sin(bp);
+    lean = -w * (A.bodyAmp + 0.015 * Math.abs(b));
+    roll = w * A.bodyAmp * 0.9 * Math.sin(bp * 0.5 + ph);
+    bob = w * A.bobAmp * 2.2 * b;
+  } else {
+    lean = -w * A.bodyAmp * (0.38 + 0.32 * Math.max(0, Math.sin(p * A.speed + ph + 0.4)) + 0.30 * open);
+    roll = w * A.bodyAmp * 0.42 * Math.sin(p * A.speed * 0.55 + ph + 1.15);
+    bob = w * A.bobAmp * Math.sin(p * A.speed * 1.9 + ph);
+  }
+  const hipM = M4.mul(rig.base, M4.translation(hip[0], hip[1] + bob, hip[2]));
+  const bodyM = M4.mul(hipM, M4.mul(M4.rotZ(roll), M4.mul(M4.rotX(lean), M4.rotY(w * A.bodyAmp * 0.35 * Math.sin(p * A.speed * 0.7 + ph + 2.0)))));
+  M4.copy(bodyM, mats.torso);
+  const neckOff = [rig.neck[0] - hip[0], rig.neck[1] - hip[1], rig.neck[2] - hip[2]];
+  let nod, turn, tilt;
+  if (A.beat) {
+    const b = Math.sin(p * A.beat * TAU + 0.4);
+    nod = -w * (0.035 + 0.035 * b);
+    turn = w * 0.07 * Math.sin(p * A.speed * 0.6 + ph + 1.9);
+    tilt = w * 0.045 * Math.sin(p * A.speed * 0.8 + ph + 2.6);
+  } else {
+    const nodWave = 0.35 + 0.25 * Math.sin(p * A.speed * 1.65 + ph + 0.7) + 0.22 * Math.sin(p * A.speed * 2.85 + ph + 0.1) + 0.35 * open;
+    nod = -w * A.nodAmp * nodWave;
+    turn = w * 0.10 * Math.sin(p * A.speed * 0.63 + ph + 1.9);
+    tilt = w * 0.055 * Math.sin(p * A.speed * 0.9 + ph + 2.6);
+  }
+  const headM = M4.mul(M4.mul(bodyM, M4.translation(neckOff[0], neckOff[1], neckOff[2])), M4.mul(M4.mul(M4.rotZ(tilt), M4.rotX(nod)), M4.rotY(turn)));
+  M4.copy(headM, mats.head);
+  t.head = M4.point(headM, rig.bubbleLocal);
+  poseTellerArm(t, 'armL', A.arm === 'armL' || A.arm === 'both', bodyM, A, w, p, open, v);
+  poseTellerArm(t, 'armR', A.arm === 'armR' || A.arm === 'both', bodyM, A, w, p, open, v);
+}
 function updateStories(dt, ctx) {
   // only the closest teller in range speaks, so bubbles never pile up on each other or on signs
   let nearest = null, nd = 4.7;
@@ -956,24 +1043,30 @@ function updateStories(dt, ctx) {
     }
   }
   for (const tl of World.tellers) {
-    const d = V.dist(tl.head, ctx.headPos);
-    if (tl === nearest) {
+    const speaking = tl === nearest;
+    if (speaking) {
       tl.timer -= dt;
       if (tl.timer <= 0) {
         tl.idx = (tl.idx + 1) % tl.lines.length;
         const line = tl.lines[tl.idx];
         tl.timer = 6.5 + line.length * 0.05; // long stories stay up long enough to read
+        tl.storyT = 0;
         const cv = makeSpeechCanvas(tl.name, line);
         if (tl.tex) Game.renderer.deleteTexture(tl.tex);
         tl.tex = Game.renderer.makeTexture(cv);
         tl.h = tl.w * cv.height / cv.width;
-      }
+      } else tl.storyT = (tl.storyT || 0) + dt;
+      tl.talk = damp(tl.talk || 0, 1, 8, dt);
       tl.alpha = damp(tl.alpha, 1, 6, dt);
     } else {
+      tl.talk = damp(tl.talk || 0, 0, 7, dt);
+      if (tl.talk < 0.004) tl.talk = 0;
       tl.alpha = damp(tl.alpha, 0, 9, dt);
       if (tl.alpha < 0.03) tl.timer = 0; // next visit starts a fresh story
     }
+    poseTeller(tl);
     if (tl.alpha > 0.02 && tl.tex) {
+      const d = V.dist(tl.head, ctx.headPos);
       const dx = ctx.headPos[0] - tl.head[0], dz = ctx.headPos[2] - tl.head[2];
       const l = Math.hypot(dx, dz) || 1, rx = dz / l, rz = -dx / l;
       const w = tl.w, h = tl.h, cx = tl.head[0], cy = tl.head[1] + 0.34 + h * 0.5, cz = tl.head[2];
@@ -1065,6 +1158,6 @@ function resetWorld() {
     h.viewLock = false; h.viewBasis = null; h.viewP0 = null; h.viewModel = null; h.tip = false; h.prevTip = false;
     h.raise = 0; h.flt = null;
   }
-  for (const tl of World.tellers) { tl.timer = 0; tl.alpha = 0; tl.alphaDraw = 0; }
+  for (const tl of World.tellers) { tl.timer = 0; tl.alpha = 0; tl.alphaDraw = 0; tl.talk = 0; tl.storyT = 0; poseTeller(tl); }
   Game.warmFlash = 0; Game.shake = 0; Game.acc = {};
 }
