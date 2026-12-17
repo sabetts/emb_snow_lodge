@@ -367,6 +367,12 @@ function aimHandMatrix(pos, rayD, upHint, fallbackUp, fallbackRight) {
   const up = V.norm(V.cross(right, rayD));
   return M4.basis(right[0], right[1], right[2], up[0], up[1], up[2], -rayD[0], -rayD[1], -rayD[2], pos[0], pos[1], pos[2]);
 }
+// gloves are authored palm-down (back +Y, thumbs on X); roll the visible avatar to a thumbs-up grip without changing the carry frame
+const HAND_AVATAR_ROLL = { left: PI / 2, right: -PI / 2 };
+function handAvatarMatrix(h) {
+  const roll = h && h.id === 'left' ? HAND_AVATAR_ROLL.left : HAND_AVATAR_ROLL.right;
+  return M4.mul(h.mat, M4.rotZ(roll));
+}
 // XR movement substep: try slideMove first, then gently deflect around a blocking circle/box instead of dead-stopping
 function xrMoveStep(p, dx, dz, r) {
   const ox = p[0], oz = p[2], want = Math.hypot(dx, dz);
@@ -678,7 +684,7 @@ function renderEye(viewProj, eye, camRight, camUp, camFwd) {
     if (!h.xr || !h.active) continue;
     const hm = Game.handMeshes && Game.handMeshes[h.id];
     if (!hm) continue;
-    R.drawMesh(hm, h.mat, { emissive: XR_HAND_EMISSIVE });
+    R.drawMesh(hm, handAvatarMatrix(h), { emissive: XR_HAND_EMISSIVE });
   }
   // XR lasers + reticles only; desktop just uses the DOM crosshair dot
   const alive = Game.death.state === 'alive';

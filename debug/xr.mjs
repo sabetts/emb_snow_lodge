@@ -284,6 +284,56 @@ const handOut = await ev(() => {
 });
 log('two XR hands', handOut);
 check('XR shows one hand mesh per controller/hand', handOut.meshes && handOut.leftActive && handOut.rightActive && handOut.leftPos[0] !== handOut.rightPos[0], handOut);
+// avatar roll: gloves are authored palm-down, but render thumbs-up with the back of each hand outward
+const handOrient = await ev(() => {
+  const { App, M4, V } = window.__emb;
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const probe = (h) => {
+    const av = handAvatarMatrix(h), left = h.id === 'left';
+    const thumbX = left ? 1 : -1, outward = left ? [-1, 0, 0] : [1, 0, 0], inward = left ? [1, 0, 0] : [-1, 0, 0];
+    const axis = (v) => M4.dir(av, v);
+    return {
+      thumbUp: +dot(axis([thumbX, 0, 0]), [0, 1, 0]).toFixed(4),
+      backOut: +dot(axis([0, 1, 0]), outward).toFixed(4),
+      palmIn: +dot(axis([0, -1, 0]), inward).toFixed(4),
+      fingerAim: +dot(axis([0, 0, -1]), h.rayD).toFixed(4),
+      originErr: +V.dist(M4.pos(av), M4.pos(h.mat)).toFixed(6),
+      baseBackUp: +dot(M4.dir(h.mat, [0, 1, 0]), [0, 1, 0]).toFixed(4),
+      baseFingerAim: +dot(M4.dir(h.mat, [0, 0, -1]), h.rayD).toFixed(4),
+    };
+  };
+  const aimBoth = () => {
+    App.rig.pos = [4.6, 0, -2.6]; App.rig.yaw = 0;
+    X.btn(0, false); X.btn(1, false); X.stick(0, 0);
+    X.aim([4.6, 1.3, -3.4], [4.6, 1.3, -4.4]); X.gMat = X.tMat;
+    X.aimL([4.6, 1.15, -3.4], [4.6, 1.15, -4.4]); X.gMatL = X.tMatL;
+    App.hands[0].flt = null; App.hands[1].flt = null;
+    X.shot(4);
+  };
+  X.use('both'); aimBoth();
+  const controllers = { right: probe(App.hands[1]), left: probe(App.hands[0]) };
+  X.src.gripSpace = null; X.srcL.gripSpace = null; aimBoth();
+  const fallback = { right: probe(App.hands[1]), left: probe(App.hands[0]) };
+  X.src.gripSpace = { tag: 'g' }; X.srcL.gripSpace = { tag: 'gl' };
+  aimBoth();
+  X.gMat = M4.mul(X.tMat, M4.rotZ(0.72)); X.gMatL = M4.mul(X.tMatL, M4.rotZ(-0.58));
+  App.hands[0].flt = null; App.hands[1].flt = null; X.shot(4);
+  const rolled = {};
+  for (const h of App.hands) {
+    const gm = M4.mul(rigMatrix(), h.id === 'left' ? X.gMatL : X.gMat);
+    const gripUp = V.norm(M4.dir(gm, [0, 1, 0]));
+    const thumb = M4.dir(handAvatarMatrix(h), h.id === 'left' ? [1, 0, 0] : [-1, 0, 0]);
+    rolled[h.id] = { thumbGrip: +dot(thumb, gripUp).toFixed(4), roll: HAND_AVATAR_ROLL[h.id] };
+  }
+  X.gMat = X.tMat; X.gMatL = X.tMatL;
+  App.hands[0].flt = null; App.hands[1].flt = null;
+  return { controllers, fallback, rolled };
+});
+log('hand avatar orientation', handOrient);
+const handGood = (o) => o.thumbUp > 0.998 && o.backOut > 0.998 && o.palmIn > 0.998 && o.fingerAim > 0.998 && o.originErr < 1e-5;
+check('XR controller hands render thumbs up, back of hand outward', handGood(handOrient.controllers.left) && handGood(handOrient.controllers.right) && handOrient.controllers.left.baseBackUp > 0.998 && handOrient.controllers.right.baseBackUp > 0.998 && handOrient.controllers.left.baseFingerAim > 0.998 && handOrient.controllers.right.baseFingerAim > 0.998, handOrient.controllers);
+check('hand-tracking fallback hands use the same thumbs-up roll', handGood(handOrient.fallback.left) && handGood(handOrient.fallback.right), handOrient.fallback);
+check('hand avatar roll follows grip/wrist roll on both hands', handOrient.rolled.left.thumbGrip > 0.998 && handOrient.rolled.right.thumbGrip > 0.998 && handOrient.rolled.left.roll === Math.PI / 2 && handOrient.rolled.right.roll === -Math.PI / 2, handOrient.rolled);
 const gloveOut = await ev(() => ({
   leather: GLOVE_LEATHER, skin: GLOVE_SKIN, mesh: GLOVE_MESH, velcro: GLOVE_VELCRO, accentGone: typeof XR_ACCENT === 'undefined',
 }));
