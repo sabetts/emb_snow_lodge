@@ -16,7 +16,7 @@ const info = await ev(() => {
   };
 });
 log('dancer', info);
-check('lone rave dancer deep inside on the other side with NICHE shirt', info.exists && info.parts.length === 5 && info.hasCollider && Math.abs(info.pos[0] - 14.38) < 0.02 && Math.abs(info.pos[2] - 30.4) < 0.02 && info.pos[2] > 29.5 && info.nicheText === 'niche' && info.nicheTex && info.labels && info.puddleMesh, info);
+check('lone rave dancer deep inside at the end opposite the DJ', info.exists && info.parts.length === 5 && info.hasCollider && Math.abs(info.pos[0] - 15.62) < 0.02 && Math.abs(info.pos[2] - 19.9) < 0.02 && info.pos[2] < 21 && info.nicheText === 'niche' && info.nicheTex && info.labels && info.puddleMesh, info);
 const dance = await ev(() => {
   const dn = World.dancer;
   dn.t = 1.0; dn.puke = 0; dn.puddle = 0; dn.puking = false;
@@ -61,8 +61,8 @@ check('dancer recovers and repeats next cycle', !puke.after.puking && puke.after
 await ev(() => {
   const { App, Game } = window.__emb;
   App.started = false;
-  App.rig.pos[0] = 13.50; App.rig.pos[2] = 28.1; App.rig.pos[1] = floorYAt(13.50, 28.1);
-  const dx = 14.38 - App.rig.pos[0], dz = 30.4 - App.rig.pos[2], ey = App.rig.pos[1] + 1.66;
+  App.rig.pos[0] = 14.10; App.rig.pos[2] = 23.0; App.rig.pos[1] = floorYAt(14.10, 23.0);
+  const dx = 15.62 - App.rig.pos[0], dz = 19.9 - App.rig.pos[2], ey = App.rig.pos[1] + 1.66;
   App.rig.yaw = Math.atan2(-dx, -dz); App.rig.pitch = Math.atan2(1.40 - ey, Math.hypot(dx, dz));
   stepDesktop(0.016);
   const dn = World.dancer; dn.t = 2.0; dn.puke = 0; dn.puddle = 0; dn.puking = false; dn.phase = 'dance'; dn.sfxT = 0;
