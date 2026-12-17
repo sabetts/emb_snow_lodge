@@ -3,7 +3,7 @@ const KETTLE_SPOUT = [0.286, 0.28, 0], CUP_RIM = [0, 0.125, 0], FL_LENS = [0, 0,
 // laser tether + interaction tuning
 const TETHER_MIN = 0.12, TETHER_MAX = 4.5, TETHER_SPEED = 3.2, SPIN_SPEED = 2.2;
 const LASER_IDLE = 5.0, LASER_RANGE = 4.5, JOY_DEAD = 0.2, HAND_REACH = 0.42, XR_WALK_SPEED = 5.0;
-const XR_EYE_BASE = 1.66, XR_HEIGHT_SCALE = 2.0;
+const XR_TARGET_EYE_Y = 1.68;
 const XR_ACCENT = [1.0, 0.62, 0.30], XR_HAND_EMISSIVE = [0.10, 0.062, 0.028];
 const DEATH_FADE = 0.55, REVIVE_TIME = 1.4;
 const YETI_EAT = 1.45;

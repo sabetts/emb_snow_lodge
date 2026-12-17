@@ -350,6 +350,7 @@ function buildLodge(g, glow, warmGlow) {
     const y = 0.18 + i * 0.33;
     const k = 0.85 + hash(i * 3.7) * 0.3;
     log(-6.3, 5.15, -1.3, 5.15, y, k); log(1.3, 5.15, 6.3, 5.15, y, k * 1.04);
+    if (y > 2.25) log(-1.3, 5.15, 1.3, 5.15, y, k);
     log(-6.15, -5.15, 6.15, -5.15, y, k * 0.96);
     log(-6.15, -5.0, -6.15, 5.0, y, k * 1.02); log(6.15, -5.0, 6.15, 5.0, y, k * 0.92);
   }
@@ -371,8 +372,8 @@ function buildLodge(g, glow, warmGlow) {
   g.push(); g.translate(0, 4.62, 3.02); g.rotX(ra); g.box(14.7, 0.22, 6.6, PAL.woodDark, { top: PAL.snowTop }); g.pop();
   g.push(); g.translate(0, 4.62, -3.02); g.rotX(-ra); g.box(14.7, 0.22, 6.6, PAL.woodDark, { top: PAL.snowTop }); g.pop();
   g.push(); g.translate(0, 5.66, 0); g.box(14.8, 0.2, 0.55, PAL.woodDark, { top: PAL.snow }); g.pop();
-  // tall door header (clears the 2x VR avatar eye line)
-  g.push(); g.translate(0, 3.58, 5.15); g.box(3.0, 0.24, 0.46, PAL.woodDark); g.pop();
+  // door frame / header
+  g.push(); g.translate(0, 2.36, 5.15); g.box(3.0, 0.24, 0.46, PAL.woodDark); g.pop();
   // warm windows on south wall
   for (const s of [-1, 1]) {
     glow.push(); glow.translate(s * 3.7, 1.95, 5.34); glow.box(1.25, 1.15, 0.06, [1.0, 0.66, 0.30]); glow.pop();
@@ -382,16 +383,16 @@ function buildLodge(g, glow, warmGlow) {
   // porch
   g.push(); g.translate(0, 0.0, 6.3); g.box(4.8, 0.14, 2.0, PAL.woodDark, { top: PAL.woodLight }); g.pop();
   for (const s of [-1, 1]) {
-    g.tube([s * 2.2, 0, 7.1], [s * 2.2, 3.66, 7.1], 0.1, PAL.wood, 7, 0.09, true);
-    glow.push(); glow.translate(s * 2.2, 3.46, 7.22); glow.box(0.14, 0.2, 0.14, [1.0, 0.72, 0.32]); glow.pop();
-    g.push(); g.translate(s * 2.2, 3.59, 7.22); g.box(0.22, 0.05, 0.22, PAL.iron); g.pop();
-    g.push(); g.translate(s * 2.2, 3.31, 7.22); g.box(0.2, 0.04, 0.2, PAL.iron); g.pop();
+    g.tube([s * 2.2, 0, 7.1], [s * 2.2, 2.55, 7.1], 0.1, PAL.wood, 7, 0.09, true);
+    glow.push(); glow.translate(s * 2.2, 2.35, 7.22); glow.box(0.14, 0.2, 0.14, [1.0, 0.72, 0.32]); glow.pop();
+    g.push(); g.translate(s * 2.2, 2.48, 7.22); g.box(0.22, 0.05, 0.22, PAL.iron); g.pop();
+    g.push(); g.translate(s * 2.2, 2.2, 7.22); g.box(0.2, 0.04, 0.2, PAL.iron); g.pop();
   }
-  g.push(); g.translate(0, 3.78, 6.68); g.rotX(0.13); g.box(5.2, 0.14, 1.9, PAL.woodDark, { top: PAL.snowTop }); g.pop();
-  // rooftop neon board riding above the taller porch roof
-  g.push(); g.translate(0, 4.33, 7.47); g.box(4.06, 1.16, 0.12, PAL.woodDark); g.pop();
-  g.push(); g.translate(0, 4.96, 7.47); g.box(4.18, 0.09, 0.24, PAL.woodDark, { top: PAL.snowTop }); g.pop();
-  for (const s of [-1.55, 1.55]) { g.push(); g.translate(s, 3.75, 7.42); g.box(0.2, 0.3, 0.66, PAL.woodDark); g.pop(); }
+  g.push(); g.translate(0, 2.5, 6.68); g.rotX(0.13); g.box(5.2, 0.14, 1.9, PAL.woodDark, { top: PAL.snowTop }); g.pop();
+  // rooftop neon board riding above the porch roof
+  g.push(); g.translate(0, 3.06, 7.47); g.box(4.06, 1.16, 0.12, PAL.woodDark); g.pop();
+  g.push(); g.translate(0, 3.69, 7.47); g.box(4.18, 0.09, 0.24, PAL.woodDark, { top: PAL.snowTop }); g.pop();
+  for (const s of [-1.55, 1.55]) { g.push(); g.translate(s, 2.36, 7.42); g.box(0.2, 0.3, 0.66, PAL.woodDark); g.pop(); }
   // snow bank against walls
   for (const s of [-1, 1]) {
     g.push(); g.translate(s * 6.7, -0.1, 0); g.scale(0.9, 0.55, 5.4); g.sphere(1, 9, 5, PAL.snow); g.pop();

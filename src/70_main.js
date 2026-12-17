@@ -2,7 +2,7 @@
 const App = {
   started: false, keys: {}, mouseR: false, mouseL: false, dragging: false, sprint: false, lastFwdTap: 0, lastFwdKey: '', lastT: 0, lastDesktopT: 0, cross: null,
   hands: null, view: null, idle: false, hintTimer: 0,
-  xr: { active: false, session: null, refSpace: null, layer: null, yOff: 0, heightScale: 1, last: 0, turnCd: 0 },
+  xr: { active: false, session: null, refSpace: null, layer: null, yOff: 0, eyeCalibrated: true, last: 0, turnCd: 0 },
 };
 const _lp = new Float32Array(48), _lc = new Float32Array(36), _clear = [0, 0, 0, 1];
 
@@ -292,8 +292,8 @@ async function enterVR() {
     await gl.makeXRCompatible();
     layer = new XRWebGLLayer(session, gl, { antialias: true, framebufferScaleFactor: 1.0 });
     session.updateRenderState({ baseLayer: layer });
-    try { refSpace = await session.requestReferenceSpace('local-floor'); yOff = xrHeightOffset(true); } catch (e) { refSpace = await session.requestReferenceSpace('local'); yOff = xrHeightOffset(false); }
-    xr.session = session; xr.layer = layer; xr.refSpace = refSpace; xr.yOff = yOff; xr.heightScale = XR_HEIGHT_SCALE; xr.active = true; xr.last = 0; xr.turnCd = 0; xr.turnLatch = false; xr.pending = false;
+    try { refSpace = await session.requestReferenceSpace('local-floor'); } catch (e) { refSpace = await session.requestReferenceSpace('local'); }
+    xr.session = session; xr.layer = layer; xr.refSpace = refSpace; xr.yOff = 0; xr.eyeCalibrated = false; xr.active = true; xr.last = 0; xr.turnCd = 0; xr.turnLatch = false; xr.pending = false;
     // put down anything held on desktop before handing control to the controllers
     Game.releaseHands(false);
     for (const h of App.hands) { h.active = false; h.held = null; h.heldMode = null; h.grabBtn = null; h.tether = false; h.grabOff = [0, 0, 0]; h.prevGrab = false; h.grabInput = false; h.btnTrig = false; h.btnSq = false; h.prevTrig = false; h.prevSq = false; h.laserOn = false; h.laserIdle = 0; h.grabDist = 0; h.spin = 0; h.grabYaw = 0; h.joyX = 0; h.joyY = 0; h.stickX = 0; h.stickY = 0; h.raise = 0; h._seen = false; h.grace = 0; h._stale = false; h.flt = null; h.hover = null; h.viewLock = false; h.viewBasis = null; h.viewP0 = null; h.viewModel = null; h.tip = false; h.prevTip = false; }
@@ -305,7 +305,7 @@ async function enterVR() {
     session.addEventListener('selectstart', (e) => { if (e.inputSource) e.inputSource._embSelect = true; });
     session.addEventListener('selectend', (e) => { if (e.inputSource) e.inputSource._embSelect = false; });
     session.addEventListener('end', () => {
-      xr.active = false; xr.session = null; xr.layer = null; xr.refSpace = null; xr.yOff = 0; xr.heightScale = 1;
+      xr.active = false; xr.session = null; xr.layer = null; xr.refSpace = null; xr.yOff = 0; xr.eyeCalibrated = true;
       Game.releaseHands(false);
       for (const h of App.hands) { h.active = false; h.held = null; h.heldMode = null; h.grabBtn = null; h.tether = false; h.grabOff = [0, 0, 0]; h.prevGrab = false; h.grabInput = false; h.btnTrig = false; h.btnSq = false; h.prevTrig = false; h.prevSq = false; h.laserOn = false; h.laserIdle = 0; h.grabDist = 0; h.spin = 0; h.grabYaw = 0; h.joyX = 0; h.joyY = 0; h.stickX = 0; h.stickY = 0; h.raise = 0; h._seen = false; h.grace = 0; h._stale = false; h.flt = null; h.hover = null; h.viewLock = false; h.viewBasis = null; h.viewP0 = null; h.viewModel = null; h.tip = false; h.prevTip = false; }
       App.lastDesktopT = performance.now();
@@ -327,21 +327,11 @@ function rigMatrix() {
   const p = App.rig.pos;
   return M4.mul(M4.translation(p[0], p[1] + App.xr.yOff, p[2]), M4.rotY(App.rig.yaw));
 }
-function xrHeightOffset(hasLocalFloor) {
-  // local-floor poses already carry real head/hand heights; local-origin fallback starts at the viewer's head
-  return hasLocalFloor ? 0 : XR_EYE_BASE * XR_HEIGHT_SCALE;
-}
-// XR poses keep their orientation, while positions relative to the rig floor are stretched vertically by the avatar scale
-function xrPoseWorld(rigM, localM) {
-  const w = M4.mul(rigM, localM);
-  const hs = App.xr.heightScale || 1;
-  if (hs !== 1) {
-    const p = M4.pos(localM), sy = p[1] * hs;
-    w[12] = rigM[0] * p[0] + rigM[4] * sy + rigM[8] * p[2] + rigM[12];
-    w[13] = rigM[1] * p[0] + rigM[5] * sy + rigM[9] * p[2] + rigM[13];
-    w[14] = rigM[2] * p[0] + rigM[6] * sy + rigM[10] * p[2] + rigM[14];
-  }
-  return w;
+// match the standing EMB teller eye line (hip .90 + torso .54 + head offset .24 = 1.68m); offsets are rigid, never scaled
+function xrCalibrateEye(xr, poseMatrix) {
+  if (xr.eyeCalibrated) return;
+  xr.yOff = XR_TARGET_EYE_Y - poseMatrix[13];
+  xr.eyeCalibrated = true;
 }
 function onXRFrame(t, frame) {
   const xr = App.xr;
@@ -395,8 +385,9 @@ function aimHandMatrix(pos, rayD, upHint, fallbackUp, fallbackRight) {
 }
 function stepXR(frame, pose, dt) {
   const xr = App.xr, rig = App.rig, hands = App.hands, alive = Game.death.state === 'alive';
+  xrCalibrateEye(xr, pose.transform.matrix);
   const rigM = rigMatrix();
-  const vw = xrPoseWorld(rigM, pose.transform.matrix);
+  const vw = M4.mul(rigM, pose.transform.matrix);
   const head = M4.pos(vw), headFwd = V.norm(M4.dir(vw, [0, 0, -1])), headRight = V.norm(M4.dir(vw, [1, 0, 0])), headUp = V.norm(M4.dir(vw, [0, 1, 0]));
   for (const h of hands) h._seen = false;
   const sources = xr.session.inputSources || [];
@@ -409,12 +400,12 @@ function stepXR(frame, pose, dt) {
     let slot = src.handedness === 'left' ? 0 : src.handedness === 'right' ? 1 : (hands[0].active ? 1 : 0);
     const h = hands[slot];
     h.active = true; h.xr = true; h.yaw = rig.yaw; h._seen = true; h.grace = 0;
-    const rayM = xrPoseWorld(rigM, tp.transform.matrix);
+    const rayM = M4.mul(rigM, tp.transform.matrix);
     const rawO = M4.pos(rayM), rawD = V.norm(M4.dir(rayM, [0, 0, -1]));
     const flt = filterRay(h, rawO, rawD, dt);
     h.rayO = flt.o; h.rayD = flt.d;
     if (gp) {
-      const gm = xrPoseWorld(rigM, gp.transform.matrix);
+      const gm = M4.mul(rigM, gp.transform.matrix);
       h.pos = M4.pos(gm);
       h.mat = aimHandMatrix(h.pos, h.rayD, V.norm(M4.dir(gm, [0, 1, 0])), headUp, headRight);
     } else {
@@ -568,16 +559,16 @@ function drawXR(pose) {
   // clear the XR layer's framebuffer and keep it bound for every eye
   clearTarget(gl, fb, gl.drawingBufferWidth, gl.drawingBufferHeight);
   gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
-  const rigM = rigMatrix();
+  const rigM = rigMatrix(), rigInv = M4.invert(rigM);
   for (const view of pose.views) {
     const vp = layer.getViewport(view);
     gl.viewport(vp.x, vp.y, vp.width, vp.height);
     gl.enable(gl.DEPTH_TEST);
-    // camera world pose = scaled tracked pose in the rig frame; world->view = inverse(camera pose)
-    const vw = xrPoseWorld(rigM, view.transform.matrix);
-    const cam = M4.invert(vw);
+    // camera world pose = rigM * headPose, so world->view = headPose^-1 * rigM^-1
+    const viewM = M4.invert(view.transform.matrix);
+    const cam = M4.mul(viewM, rigInv);
     const viewProj = M4.mul(view.projectionMatrix, cam);
-    const eye = M4.pos(vw);
+    const eye = M4.pos(M4.mul(rigM, view.transform.matrix));
     const camRight = [cam[0], cam[4], cam[8]], camUp = [cam[1], cam[5], cam[9]];
     const camFwd = [-cam[2], -cam[6], -cam[10]];
     renderEye(viewProj, eye, camRight, camUp, camFwd);

@@ -445,7 +445,7 @@ function buildWorld(renderer) {
   const dj = World.tellers[5]; dj.pos[1] = 0.98;
 
   // signs
-  World.signs.push({ id: 'lodge', pos: [0, 4.33, 7.57], yaw: 0, w: 3.95, h: 1.11 });
+  World.signs.push({ id: 'lodge', pos: [0, 3.06, 7.57], yaw: 0, w: 3.95, h: 1.11 });
   World.signs.push({ id: 'stories', pos: [-3.95, 2.05, 4.9], yaw: PI, w: 1.85, h: 0.5 });
   World.signs.push({ id: 'coffee', pos: [5.86, 2.55, -2.5], yaw: -PI / 2, w: 1.25, h: 0.46 });
   World.signs.push({ id: 'vrHelp', pos: [5.93, 2.5, 1.75], yaw: -PI / 2, w: 2.6, h: 2.6 * 560 / 1024, xrOnly: true });
