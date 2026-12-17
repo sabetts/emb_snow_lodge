@@ -401,7 +401,7 @@ function poseDancer(dn) {
   const fwd = M4.dir(rig.base, [0, 0, -1]);
   dn.forward = [fwd[0], 0, fwd[2]];
   dn.side = [-fwd[2], 0, fwd[0]];
-  dn.puddlePos = [rig.base[12] + fwd[0] * 0.28, 0.486, rig.base[14] + fwd[2] * 0.28];
+  dn.puddlePos = [rig.base[12] + fwd[0] * 0.18, 0.486, rig.base[14] + fwd[2] * 0.18];
 }
 function updateDancer(dt, ctx) {
   const dn = World.dancer; if (!dn || !dn.mats) return;
