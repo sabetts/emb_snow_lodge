@@ -120,6 +120,80 @@ class SnowField {
 }
 
 // ---------- XR hand avatars ----------
+const HAND_FINGER_SPECS = [
+  { name: 'index', x: 0.038, len: 0.078, r0: 0.0140, tip: 0.0104 },
+  { name: 'middle', x: 0.012, len: 0.086, r0: 0.0143, tip: 0.0108 },
+  { name: 'ring', x: -0.013, len: 0.081, r0: 0.0139, tip: 0.0104 },
+  { name: 'pinky', x: -0.038, len: 0.064, r0: 0.0126, tip: 0.0094 },
+];
+const HAND_DIGIT_JOINT_NAMES = {
+  index: ['index-finger-phalanx-proximal', 'index-finger-phalanx-intermediate', 'index-finger-phalanx-distal', 'index-finger-tip'],
+  middle: ['middle-finger-phalanx-proximal', 'middle-finger-phalanx-intermediate', 'middle-finger-phalanx-distal', 'middle-finger-tip'],
+  ring: ['ring-finger-phalanx-proximal', 'ring-finger-phalanx-intermediate', 'ring-finger-phalanx-distal', 'ring-finger-tip'],
+  pinky: ['pinky-finger-phalanx-proximal', 'pinky-finger-phalanx-intermediate', 'pinky-finger-phalanx-distal', 'pinky-finger-tip'],
+  thumb: ['thumb-metacarpal', 'thumb-phalanx-proximal', 'thumb-phalanx-distal', 'thumb-tip'],
+};
+const HAND_TRACK_JOINT_NAMES = ['wrist'].concat(
+  HAND_DIGIT_JOINT_NAMES.index, HAND_DIGIT_JOINT_NAMES.middle, HAND_DIGIT_JOINT_NAMES.ring, HAND_DIGIT_JOINT_NAMES.pinky, HAND_DIGIT_JOINT_NAMES.thumb
+);
+const HAND_JOINT_INDEX = {};
+HAND_TRACK_JOINT_NAMES.forEach((n, i) => { HAND_JOINT_INDEX[n] = i; });
+const HAND_RIG_REST = {};
+function getHandRigRest(id) {
+  if (HAND_RIG_REST[id]) return HAND_RIG_REST[id];
+  const mirror = id === 'left' ? 1 : -1, fingers = {};
+  for (const spec of HAND_FINGER_SPECS) {
+    const bx = mirror * spec.x;
+    const p0 = [bx, 0.004, -0.095];
+    const dir = V.norm([mirror * spec.x * 0.16, -0.045, -1]);
+    const lens = [spec.len * 0.44, spec.len * 0.31, spec.len * 0.25];
+    const p = [p0];
+    for (const l of lens) p.push(V.add(p[p.length - 1], V.scale(dir, l)));
+    fingers[spec.name] = {
+      p, r: [spec.r0, spec.r0 * 0.94, spec.r0 * 0.86, spec.tip], dirs: [dir, dir, dir],
+    };
+  }
+  const tp = [
+    [mirror * 0.050, -0.004, -0.020], [mirror * 0.080, -0.008, -0.039],
+    [mirror * 0.102, -0.016, -0.061], [mirror * 0.118, -0.026, -0.086],
+  ];
+  const td = [0, 1, 2].map(i => V.norm(V.sub(tp[i + 1], tp[i])));
+  HAND_RIG_REST[id] = { fingers, thumb: { p: tp, r: [0.0160, 0.0145, 0.0128, 0.0108], dirs: td } };
+  return HAND_RIG_REST[id];
+}
+function buildHandRigSegmentGeo(a, b, ra, rb, leather, dir) {
+  const g = new Geo(), color = leather ? GLOVE_LEATHER : GLOVE_SKIN;
+  g.tube(a, b, ra, color, 6, rb, true);
+  g.ellipsoid(a[0], a[1], a[2], ra, ra, ra, 7, 4, color);
+  if (leather) {
+    g.push(); g.translate(b[0], b[1], b[2]); g.mul(M4.alignY(dir));
+    g.torus(rb * 1.02, 0.0028, 8, 4, GLOVE_LEATHER_DARK); g.pop();
+  }
+  return g;
+}
+function buildHandRigGeo(id) {
+  const rest = getHandRigRest(id), mirror = id === 'left' ? 1 : -1;
+  const body = new Geo();
+  // same palm, sleeve, mesh-back and wrist-strap body as the one-piece glove
+  body.tube([0, 0, 0.070], [0, 0.002, 0.175], 0.044, GLOVE_SLEEVE, 10, 0.052, true);
+  body.push(); body.translate(0, 0, -0.035); body.scale(1.0, 0.56, 1.16); body.sphere(0.065, 9, 5, GLOVE_LEATHER); body.pop();
+  body.ellipsoid(0, -0.024, -0.038, 0.052, 0.014, 0.062, 9, 4, GLOVE_LEATHER_DARK);
+  body.tube([0, 0, 0.002], [0, 0.002, 0.086], 0.048, GLOVE_LEATHER, 10, 0.051, true);
+  body.push(); body.translate(0, 0.026, -0.040); body.scale(1.0, 0.30, 1.05); body.sphere(0.058, 8, 4, GLOVE_MESH); body.pop();
+  for (const mz of [-0.080, -0.058, -0.036, -0.014]) { body.push(); body.translate(0, 0.044, mz); body.box(0.074, 0.0035, 0.0045, GLOVE_MESH_HI); body.pop(); }
+  for (const mx of [-0.030, 0.0, 0.030]) { body.push(); body.translate(mx, 0.044, -0.047); body.box(0.0045, 0.0035, 0.076, GLOVE_MESH_HI); body.pop(); }
+  body.push(); body.translate(0, 0.001, 0.030); body.rotX(PI / 2); body.torus(0.050, 0.011, 12, 5, GLOVE_VELCRO); body.pop();
+  body.push(); body.translate(0, 0.052, 0.022); body.box(0.060, 0.014, 0.040, GLOVE_VELCRO); body.pop();
+  for (let i = 0; i < 4; i++) { body.push(); body.translate(0, 0.061, 0.008 + i * 0.010); body.box(0.040, 0.0035, 0.005, GLOVE_VELCRO_RIB); body.pop(); }
+  const fingers = {};
+  for (const spec of HAND_FINGER_SPECS) {
+    const d = rest.fingers[spec.name];
+    fingers[spec.name] = [0, 1, 2].map(s => buildHandRigSegmentGeo(d.p[s], d.p[s + 1], d.r[s], d.r[s + 1], s === 0, d.dirs[s]));
+  }
+  const td = rest.thumb;
+  const thumb = [0, 1, 2].map(s => buildHandRigSegmentGeo(td.p[s], td.p[s + 1], td.r[s], td.r[s + 1], s === 0, td.dirs[s]));
+  return { body, fingers, thumb };
+}
 function buildHandGeo(id) {
   const g = new Geo();
   const mirror = id === 'left' ? 1 : -1;
@@ -164,6 +238,26 @@ function initGame(renderer, sfx) {
   { const u = new Geo(); u.box(1, 1, 1, [1, 1, 1]); Game.unitBox = M(u); }
   { const u = new Geo(); u.sphere(1, 10, 7, [1, 1, 1]); Game.unitSphere = M(u); }
   Game.handMeshes = { left: M(buildHandGeo('left')), right: M(buildHandGeo('right')) };
+  Game.handRigs = {};
+  for (const id of ['left', 'right']) {
+    const rg = buildHandRigGeo(id), rest = getHandRigRest(id);
+    const rig = {
+      body: M(rg.body), fingers: {}, thumb: [], parts: [], rest,
+      jointPos: new Float32Array(HAND_TRACK_JOINT_NAMES.length * 3), jointMask: new Uint8Array(HAND_TRACK_JOINT_NAMES.length),
+      jointBuf: new Float32Array(HAND_TRACK_JOINT_NAMES.length * 16), jointSpaces: new Array(HAND_TRACK_JOINT_NAMES.length),
+    };
+    for (const name of ['index', 'middle', 'ring', 'pinky']) {
+      rig.fingers[name] = rg.fingers[name].map((g, s) => {
+        const part = { digit: name, seg: s, mesh: M(g), local: M4.create() };
+        rig.parts.push(part); return part;
+      });
+    }
+    rig.thumb = rg.thumb.map((g, s) => {
+      const part = { digit: 'thumb', seg: s, mesh: M(g), local: M4.create() };
+      rig.parts.push(part); return part;
+    });
+    Game.handRigs[id] = rig;
+  }
   Game.nicheTex = renderer.makeTexture(makeNicheCanvas());
   {
     const pg = new Geo();

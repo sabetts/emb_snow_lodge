@@ -373,20 +373,121 @@ function handAvatarMatrix(h) {
   const roll = h && h.id === 'left' ? HAND_AVATAR_ROLL.left : HAND_AVATAR_ROLL.right;
   return M4.mul(h.mat, M4.rotZ(roll));
 }
-// tracked hands carry full joint poses: build the glove basis from wrist/knuckle positions so it matches the real hand's roll
-function handJointAvatar(frame, src, refSpace, rigM, origin, id) {
-  const hand = src && src.hand;
-  if (!hand || !frame || typeof frame.getJointPose !== 'function' || typeof hand.get !== 'function') return null;
-  const at = (name) => {
+// tracked hands: joint poses drive both the glove roll and each articulated finger/thumb segment
+function handStoreJoint(rig, i, m, off, rigM) {
+  const x = m[off + 12], y = m[off + 13], z = m[off + 14], o = i * 3;
+  rig.jointPos[o] = rigM[0] * x + rigM[4] * y + rigM[8] * z + rigM[12];
+  rig.jointPos[o + 1] = rigM[1] * x + rigM[5] * y + rigM[9] * z + rigM[13];
+  rig.jointPos[o + 2] = rigM[2] * x + rigM[6] * y + rigM[10] * z + rigM[14];
+  rig.jointMask[i] = 1;
+}
+function handReadJoints(frame, hand, refSpace, rigM, rig) {
+  const names = HAND_TRACK_JOINT_NAMES, n = names.length, spaces = rig.jointSpaces, mask = rig.jointMask;
+  mask.fill(0);
+  let all = true;
+  for (let i = 0; i < n; i++) {
+    let j = null;
+    try { j = hand.get(names[i]); } catch (e) { j = null; }
+    spaces[i] = j; if (!j) all = false;
+  }
+  let batchOk = false;
+  if (all && typeof frame.fillPoses === 'function') {
+    const buf = rig.jointBuf;
     try {
-      const j = hand.get(name);
-      if (!j) return null;
-      const p = frame.getJointPose(j, refSpace);
-      return p && p.transform && p.transform.matrix ? M4.pos(M4.mul(rigM, p.transform.matrix)) : null;
-    } catch (e) { return null; }
-  };
-  const wrist = at('wrist'), mid = at('middle-finger-phalanx-proximal');
-  const index = at('index-finger-phalanx-proximal'), pinky = at('pinky-finger-phalanx-proximal');
+      const res = frame.fillPoses(spaces, refSpace, buf);
+      if (res !== false) {
+        let ok = true;
+        for (let i = 0; i < n; i++) if (buf[i * 16 + 15] !== 1) { ok = false; break; }
+        if (ok) {
+          for (let i = 0; i < n; i++) handStoreJoint(rig, i, buf, i * 16, rigM);
+          batchOk = true;
+        }
+      }
+    } catch (e) { batchOk = false; }
+  }
+  if (!batchOk && typeof frame.getJointPose === 'function') {
+    for (let i = 0; i < n; i++) {
+      if (!spaces[i]) continue;
+      try {
+        const p = frame.getJointPose(spaces[i], refSpace);
+        if (p && p.transform && p.transform.matrix) handStoreJoint(rig, i, p.transform.matrix, 0, rigM);
+      } catch (e) { }
+    }
+  }
+  for (let i = 0; i < n; i++) if (mask[i]) return true;
+  return false;
+}
+function handJointPos(rig, name) {
+  const i = HAND_JOINT_INDEX[name];
+  if (i === undefined || !rig.jointMask[i]) return null;
+  return [rig.jointPos[i * 3], rig.jointPos[i * 3 + 1], rig.jointPos[i * 3 + 2]];
+}
+function handSegmentMatrix(out, restDir, targetDir, restPivot, curPivot) {
+  const ax = restDir[0], ay = restDir[1], az = restDir[2], bx = targetDir[0], by = targetDir[1], bz = targetDir[2];
+  const d = clamp(ax * bx + ay * by + az * bz, -1, 1);
+  let qx = 0, qy = 0, qz = 0, qw = 1;
+  if (d < 0.999999) {
+    let cx = ay * bz - az * by, cy = az * bx - ax * bz, cz = ax * by - ay * bx;
+    let l = Math.hypot(cx, cy, cz);
+    if (l < 1e-6) {
+      if (Math.abs(ax) < 0.8) { cx = 0; cy = az; cz = -ay; } else { cx = -az; cy = 0; cz = ax; }
+      l = Math.hypot(cx, cy, cz) || 1;
+      qx = cx / l; qy = cy / l; qz = cz / l; qw = 0;
+    } else {
+      const ang = Math.atan2(l, d), s = Math.sin(ang / 2) / l;
+      qx = cx * s; qy = cy * s; qz = cz * s; qw = Math.cos(ang / 2);
+    }
+  }
+  const xx = qx * qx, yy = qy * qy, zz = qz * qz, xy = qx * qy, xz = qx * qz, yz = qy * qz, wx = qw * qx, wy = qw * qy, wz = qw * qz;
+  const r00 = 1 - 2 * (yy + zz), r10 = 2 * (xy + wz), r20 = 2 * (xz - wy);
+  const r01 = 2 * (xy - wz), r11 = 1 - 2 * (xx + zz), r21 = 2 * (yz + wx);
+  const r02 = 2 * (xz + wy), r12 = 2 * (yz - wx), r22 = 1 - 2 * (xx + yy);
+  out[0] = r00; out[1] = r10; out[2] = r20; out[3] = 0;
+  out[4] = r01; out[5] = r11; out[6] = r21; out[7] = 0;
+  out[8] = r02; out[9] = r12; out[10] = r22; out[11] = 0;
+  out[12] = curPivot[0] - (r00 * restPivot[0] + r01 * restPivot[1] + r02 * restPivot[2]);
+  out[13] = curPivot[1] - (r10 * restPivot[0] + r11 * restPivot[1] + r12 * restPivot[2]);
+  out[14] = curPivot[2] - (r20 * restPivot[0] + r21 * restPivot[1] + r22 * restPivot[2]);
+  out[15] = 1;
+}
+function handPointOn(m, p) {
+  return [
+    m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12],
+    m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13],
+    m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14],
+  ];
+}
+function handRetargetDigit(rig, name, jointMat) {
+  const names = HAND_DIGIT_JOINT_NAMES[name], parts = name === 'thumb' ? rig.thumb : rig.fingers[name];
+  const rest = name === 'thumb' ? rig.rest.thumb : rig.rest.fingers[name];
+  const pts = [];
+  for (const n of names) {
+    const p = handJointPos(rig, n);
+    if (!p) { for (const part of parts) M4.identity(part.local); return; }
+    pts.push(p);
+  }
+  const dirs = [];
+  for (let s = 0; s < 3; s++) {
+    const d = V.sub(pts[s + 1], pts[s]), len = V.len(d);
+    if (len < 0.004) { for (const part of parts) M4.identity(part.local); return; }
+    const u = V.scale(d, 1 / len);
+    dirs.push([
+      u[0] * jointMat[0] + u[1] * jointMat[1] + u[2] * jointMat[2],
+      u[0] * jointMat[4] + u[1] * jointMat[5] + u[2] * jointMat[6],
+      u[0] * jointMat[8] + u[1] * jointMat[9] + u[2] * jointMat[10],
+    ]);
+  }
+  for (let s = 0; s < 3; s++) {
+    const part = parts[s], curPivot = s === 0 ? rest.p[0] : handPointOn(parts[s - 1].local, rest.p[s]);
+    handSegmentMatrix(part.local, rest.dirs[s], dirs[s], rest.p[s], curPivot);
+  }
+}
+function handTrackingPose(frame, src, refSpace, rigM, origin, id) {
+  const hand = src && src.hand, rig = Game.handRigs && Game.handRigs[id];
+  if (!hand || !rig || !frame || (typeof frame.fillPoses !== 'function' && typeof frame.getJointPose !== 'function') || typeof hand.get !== 'function') return null;
+  if (!handReadJoints(frame, hand, refSpace, rigM, rig)) return null;
+  const wrist = handJointPos(rig, 'wrist'), mid = handJointPos(rig, 'middle-finger-phalanx-proximal');
+  const index = handJointPos(rig, 'index-finger-phalanx-proximal'), pinky = handJointPos(rig, 'pinky-finger-phalanx-proximal');
   if (!wrist || !mid || !index || !pinky) return null;
   let fwd = V.sub(mid, wrist);
   if (V.len(fwd) < 0.02) return null;
@@ -397,7 +498,9 @@ function handJointAvatar(frame, src, refSpace, rigM, origin, id) {
   thumbSide = V.norm(thumbSide);
   const x = id === 'left' ? thumbSide : V.scale(thumbSide, -1);
   const z = V.scale(fwd, -1), y = V.norm(V.cross(z, x));
-  return M4.basis(x[0], x[1], x[2], y[0], y[1], y[2], z[0], z[1], z[2], origin[0], origin[1], origin[2]);
+  const mat = M4.basis(x[0], x[1], x[2], y[0], y[1], y[2], z[0], z[1], z[2], origin[0], origin[1], origin[2]);
+  for (const name of ['index', 'middle', 'ring', 'pinky', 'thumb']) handRetargetDigit(rig, name, mat);
+  return mat;
 }
 // XR movement substep: try slideMove first, then gently deflect around a blocking circle/box instead of dead-stopping
 function xrMoveStep(p, dx, dz, r) {
@@ -445,7 +548,7 @@ function stepXR(frame, pose, dt) {
       h.pos = [h.rayO[0] + d[0] * 0.08, h.rayO[1] + d[1] * 0.08, h.rayO[2] + d[2] * 0.08];
       h.mat = aimHandMatrix(h.pos, d, headUp, headUp, headRight);
     }
-    const jointMat = handJointAvatar(frame, src, xr.refSpace, rigM, h.pos, h.id);
+    const jointMat = handTrackingPose(frame, src, xr.refSpace, rigM, h.pos, h.id);
     if (jointMat) h.jointMat = jointMat; else if (!src.hand) h.jointMat = null;
     h.right = V.norm(M4.dir(h.mat, [1, 0, 0])); h.up = V.norm(M4.dir(h.mat, [0, 1, 0]));
     const pad = src.gamepad;
@@ -708,9 +811,15 @@ function renderEye(viewProj, eye, camRight, camUp, camFwd) {
     zm = M4.mul(zm, M4.rotX(-(Z.lean || 0.16))); zm = M4.mul(zm, M4.rotZ(Z.sway || 0));
     R.drawMesh(Game.zombieMesh, zm);
   }
-  // XR hand avatars, one for each tracked controller/hand
+  // XR hand avatars: articulated tracked hands, or the one-piece thumbs-up glove for controllers/fallback
   for (const h of Game.hands) {
     if (!h.xr || !h.active) continue;
+    const rig = Game.handRigs && Game.handRigs[h.id];
+    if (h.jointMat && rig) {
+      R.drawMesh(rig.body, h.jointMat, { emissive: XR_HAND_EMISSIVE });
+      for (const part of rig.parts) R.drawMesh(part.mesh, M4.mul(h.jointMat, part.local), { emissive: XR_HAND_EMISSIVE });
+      continue;
+    }
     const hm = Game.handMeshes && Game.handMeshes[h.id];
     if (!hm) continue;
     R.drawMesh(hm, h.jointMat || handAvatarMatrix(h), { emissive: XR_HAND_EMISSIVE });

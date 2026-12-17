@@ -26,6 +26,18 @@ await ev(() => {
     const p = X.jointPts && X.jointPts[space.tag];
     return p ? { transform: { matrix: M4.translation(p[0], p[1], p[2]) } } : null;
   };
+  X.batchReady = false; X.batchCalls = 0;
+  X.frame.fillPoses = (spaces, refSpace, transforms) => {
+    X.batchCalls++;
+    if (!X.batchReady) return false;
+    for (let i = 0; i < spaces.length; i++) {
+      const p = X.jointPts && X.jointPts[spaces[i].tag];
+      if (!p) return false;
+      const m = M4.translation(p[0], p[1], p[2]);
+      for (let k = 0; k < 16; k++) transforms[i * 16 + k] = m[k];
+    }
+    return true;
+  };
   X.pose = { transform: { matrix: M4.translation(0, 1.6, 0) } };
   X.rigInv = () => M4.invert(rigMatrix());
   function worldPose(o, t) {
@@ -395,6 +407,123 @@ const jointDown = (o) => o.joint && o.backUp === 1 && o.thumbIn === 1 && o.finge
 check('hand tracking joints render thumbs-up hands that match real hand roll', jointUp(handJoints.thumbsUp.left) && jointUp(handJoints.thumbsUp.right), handJoints.thumbsUp);
 check('hand tracking follows palm roll instead of a fixed roll', jointDown(handJoints.palmDown.left) && jointDown(handJoints.palmDown.right), handJoints.palmDown);
 check('hand avatar falls back to aim roll when joint data is absent', handJoints.cleared, handJoints.cleared);
+// articulated glove rig: synthetic full hand skeletons drive finger curl, independent digits, thumb opposition and batching
+const artic = await ev(() => {
+  const { App, M4, V } = window.__emb, X = window.X;
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], ID = M4.create();
+  const idErr = (m) => { let e = 0; for (let i = 0; i < 16; i++) e = Math.max(e, Math.abs(m[i] - ID[i])); return e; };
+  const curlDirs = (rest) => {
+    const fan = rest.dirs[0][0];
+    return [V.norm([fan, -0.32, -1.0]), V.norm([fan * 0.7, -0.75, -0.65]), V.norm([fan * 0.4, -0.75, 0.35])];
+  };
+  const thumbDirs = (mirror) => [
+    V.norm([-mirror * 0.62, 0.10, -0.78]), V.norm([-mirror * 0.72, -0.12, -0.68]), V.norm([-mirror * 0.45, -0.25, -0.85]),
+  ];
+  const overridesFor = (id, mode) => {
+    const rest = getHandRigRest(id), mirror = id === 'left' ? 1 : -1;
+    if (mode === 'rest') return null;
+    if (mode === 'ring') return { ring: curlDirs(rest.fingers.ring) };
+    const ov = {};
+    for (const name of ['index', 'middle', 'ring', 'pinky']) ov[name] = curlDirs(rest.fingers[name]);
+    ov.thumb = thumbDirs(mirror);
+    return ov;
+  };
+  const localSkeleton = (rest, ov) => {
+    const pts = {}, m0 = rest.fingers.middle.p[0];
+    pts.wrist = [m0[0], m0[1], m0[2] + 0.115];
+    const add = (name, d, dirs) => {
+      const chain = [d.p[0].slice()];
+      for (let s = 0; s < 3; s++) chain.push(V.add(chain[s], V.scale(dirs[s], V.dist(d.p[s], d.p[s + 1]))));
+      const jn = HAND_DIGIT_JOINT_NAMES[name];
+      for (let j = 0; j < 4; j++) pts[jn[j]] = chain[j];
+    };
+    for (const name of ['index', 'middle', 'ring', 'pinky']) add(name, rest.fingers[name], (ov && ov[name]) || rest.fingers[name].dirs);
+    add('thumb', rest.thumb, (ov && ov.thumb) || rest.thumb.dirs);
+    return pts;
+  };
+  const writeJoints = (id, pts, drop) => {
+    const o = id === 'left' ? [-0.18, 1.3, -0.8] : [0.18, 1.3, -0.8], pre = id === 'left' ? 'jl' : 'jr';
+    for (const n of HAND_TRACK_JOINT_NAMES) {
+      if (!pts[n] || n === drop) continue;
+      X.jointPts[pre + '-' + n] = [pts[n][0] + o[0], pts[n][1] + o[1], pts[n][2] + o[2]];
+    }
+  };
+  const pose = (mode, batch, drop) => {
+    X.jointPts = {};
+    const ov = { left: overridesFor('left', mode), right: overridesFor('right', mode) };
+    for (const id of ['left', 'right']) writeJoints(id, localSkeleton(getHandRigRest(id), ov[id]), drop);
+    X.src.hand = { get(n) { return { tag: 'jr-' + n }; } };
+    X.srcL.hand = { get(n) { return { tag: 'jl-' + n }; } };
+    X.batchReady = !!batch; X.use('both');
+    App.rig.pos = [0, 0, 0]; App.rig.yaw = 0;
+    X.aim([-0.18, 1.3, -0.8], [-0.18, 1.3, -1.8]); X.gMat = X.tMat;
+    X.aimL([0.18, 1.3, -0.8], [0.18, 1.3, -1.8]); X.gMatL = X.tMatL;
+    App.hands[0].flt = null; App.hands[1].flt = null; X.shot(3);
+    return ov;
+  };
+  const status = (ov) => {
+    const out = {};
+    for (const [slot, id] of [[0, 'left'], [1, 'right']]) {
+      const rig = Game.handRigs[id], h = App.hands[slot];
+      const res = { joint: !!h.jointMat, body: !!rig.body, parts: rig.parts.length, digits: {} };
+      for (const name of ['index', 'middle', 'ring', 'pinky', 'thumb']) {
+        const restD = name === 'thumb' ? rig.rest.thumb : rig.rest.fingers[name];
+        const parts = name === 'thumb' ? rig.thumb : rig.fingers[name];
+        let dotMin = 1, pivotMax = 0, idMax = 0;
+        for (let s = 0; s < 3; s++) {
+          const local = parts[s].local;
+          idMax = Math.max(idMax, idErr(local));
+          const actual = V.norm(M4.dir(local, restD.dirs[s]));
+          const expected = (ov && ov[id] && ov[id][name] && ov[id][name][s]) || restD.dirs[s];
+          dotMin = Math.min(dotMin, dot(actual, expected));
+          const start = handPointOn(local, restD.p[s]);
+          const expectStart = s === 0 ? restD.p[s] : handPointOn(parts[s - 1].local, restD.p[s]);
+          pivotMax = Math.max(pivotMax, V.dist(start, expectStart));
+        }
+        const tip = handPointOn(parts[2].local, restD.p[3]);
+        res.digits[name] = {
+          dotMin: +dotMin.toFixed(5), pivotMax: +pivotMax.toExponential(2), idMax: +idMax.toExponential(2),
+          tipX: +tip[0].toFixed(4), tipY: +tip[1].toFixed(4), restTip: restD.p[3].map(v => +v.toFixed(4)),
+        };
+      }
+      out[id] = res;
+    }
+    return out;
+  };
+  const signature = () => ['left', 'right'].map(id => Game.handRigs[id].parts.map(p => Array.from(p.local).map(v => +v.toFixed(5))));
+  const open = status(pose('rest', false));
+  const curled = status(pose('curled', false));
+  const sigFallback = JSON.stringify(signature());
+  X.batchCalls = 0;
+  const curledBatch = status(pose('curled', true));
+  const batch = { same: sigFallback === JSON.stringify(signature()), calls: X.batchCalls, curled: curledBatch };
+  const ring = status(pose('ring', false));
+  const partial = status(pose('curled', false, 'pinky-finger-phalanx-intermediate'));
+  delete X.src.hand; delete X.srcL.hand; X.batchReady = false; X.jointPts = {};
+  App.hands[0].flt = null; App.hands[1].flt = null; X.shot(1);
+  return { open, curled, batch, ring, partial, cleared: !App.hands[0].jointMat && !App.hands[1].jointMat };
+});
+const digitBrief = (h) => Object.fromEntries(Object.entries(h.digits).map(([n, d]) => [n, { dot: d.dotMin, pivot: d.pivotMax, id: d.idMax, tipY: d.tipY, tipX: d.tipX }]));
+log('articulated hand rig', {
+  open: { left: digitBrief(artic.open.left), right: digitBrief(artic.open.right) },
+  curled: { left: digitBrief(artic.curled.left), right: digitBrief(artic.curled.right) },
+  ring: { left: digitBrief(artic.ring.left), right: digitBrief(artic.ring.right) },
+  partial: { left: digitBrief(artic.partial.left), right: digitBrief(artic.partial.right) },
+  batch: { same: artic.batch.same, calls: artic.batch.calls, leftCurled: digitBrief(artic.batch.curled.left) },
+  cleared: artic.cleared,
+});
+const handsOf = (s) => [s.left, s.right];
+const digitsOf = (hand) => Object.values(hand.digits);
+const rigMeshesOk = handsOf(artic.open).every(h => h.joint && h.body && h.parts === 15);
+check('tracked hands build 15 articulated glove segments and rest at the authored pose', rigMeshesOk && handsOf(artic.open).every(h => digitsOf(h).every(d => d.dotMin > 0.9999 && d.pivotMax < 1e-4 && d.idMax < 1e-4)), artic.open);
+const fingerNames = ['index', 'middle', 'ring', 'pinky'];
+const fingerTipDrop = (hand) => Math.min(...fingerNames.map(n => hand.digits[n].restTip[1] - hand.digits[n].tipY));
+const thumbInset = (hand) => Math.abs(hand.digits.thumb.restTip[0]) - Math.abs(hand.digits.thumb.tipX);
+check('curled fingers and opposed thumb follow tracked bone directions', handsOf(artic.curled).every(h => digitsOf(h).every(d => d.dotMin > 0.9999 && d.pivotMax < 1e-4)) && handsOf(artic.curled).every(h => fingerTipDrop(h) > 0.02 && thumbInset(h) > 0.02), { leftDrop: +fingerTipDrop(artic.curled.left).toFixed(3), rightDrop: +fingerTipDrop(artic.curled.right).toFixed(3), leftThumbInset: +thumbInset(artic.curled.left).toFixed(3), rightThumbInset: +thumbInset(artic.curled.right).toFixed(3) });
+check('one finger can curl while the other digits stay at rest', handsOf(artic.ring).every(h => h.digits.ring.idMax > 0.05 && h.digits.ring.dotMin > 0.9999 && ['index', 'middle', 'pinky', 'thumb'].every(n => h.digits[n].idMax < 1e-4)), { left: digitBrief(artic.ring.left) });
+check('a missing tracked joint leaves only that digit at rest', handsOf(artic.partial).every(h => h.digits.pinky.idMax < 1e-4 && ['index', 'middle', 'ring', 'thumb'].every(n => h.digits[n].idMax > 0.05 && h.digits[n].dotMin > 0.9999)), { left: digitBrief(artic.partial.left), right: digitBrief(artic.partial.right) });
+check('batch fillPoses and per-joint fallback produce identical finger poses', artic.batch.same && artic.batch.calls > 0, { same: artic.batch.same, calls: artic.batch.calls });
+check('dropping hand tracking clears the articulated pose', artic.cleared, artic.cleared);
 const gloveOut = await ev(() => ({
   leather: GLOVE_LEATHER, skin: GLOVE_SKIN, mesh: GLOVE_MESH, velcro: GLOVE_VELCRO, accentGone: typeof XR_ACCENT === 'undefined',
 }));
@@ -577,6 +706,49 @@ await ev(() => {
   renderDesktop();
 });
 await shot('xr_hands.png');
+// visual check of the articulated tracked-hand glove: open rest pose, then curled fingers + opposed thumb
+await ev(() => {
+  const { App, Game, M4, V } = window.__emb;
+  const v = App.view, eye = v.eye, f = v.fwd, rt = v.right, u = v.up;
+  const setupHand = (h, side) => {
+    const p = [eye[0] + f[0] * 0.42 + rt[0] * side * 0.19 - u[0] * 0.2, eye[1] + f[1] * 0.42 + rt[1] * side * 0.19 - u[1] * 0.2, eye[2] + f[2] * 0.42 + rt[2] * side * 0.19 - u[2] * 0.2];
+    h.xr = true; h.active = true; h.pos = p;
+    const base = M4.basis(rt[0], rt[1], rt[2], u[0], u[1], u[2], -f[0], -f[1], -f[2], p[0], p[1], p[2]);
+    h.jointMat = M4.mul(base, M4.rotZ(HAND_AVATAR_ROLL[h.id]));
+  };
+  setupHand(App.hands[0], -1); setupHand(App.hands[1], 1);
+  const curlDirs = (rest) => {
+    const fan = rest.dirs[0][0];
+    return [V.norm([fan, -0.32, -1.0]), V.norm([fan * 0.7, -0.75, -0.65]), V.norm([fan * 0.4, -0.75, 0.35])];
+  };
+  const thumbDirs = (mirror) => [V.norm([-mirror * 0.62, 0.10, -0.78]), V.norm([-mirror * 0.72, -0.12, -0.68]), V.norm([-mirror * 0.45, -0.25, -0.85])];
+  window.__setTrackedPose = (curl) => {
+    for (const id of ['left', 'right']) {
+      const rig = Game.handRigs[id], mirror = id === 'left' ? 1 : -1;
+      for (const part of rig.parts) M4.identity(part.local);
+      if (!curl) continue;
+      const pose = (name, restD, dirs) => {
+        const parts = name === 'thumb' ? rig.thumb : rig.fingers[name];
+        for (let s = 0; s < 3; s++) {
+          const cur = s === 0 ? restD.p[0] : handPointOn(parts[s - 1].local, restD.p[s]);
+          handSegmentMatrix(parts[s].local, restD.dirs[s], dirs[s], restD.p[s], cur);
+        }
+      };
+      for (const name of ['index', 'middle', 'ring', 'pinky']) {
+        const restD = rig.rest.fingers[name]; pose(name, restD, curlDirs(restD));
+      }
+      pose('thumb', rig.rest.thumb, thumbDirs(mirror));
+    }
+  };
+  window.__setTrackedPose(false); renderDesktop();
+});
+await shot('xr_handtracking_open.png');
+await ev(() => { window.__setTrackedPose(true); renderDesktop(); });
+await shot('xr_handtracking_curl.png');
+await ev(() => {
+  for (const h of App.hands) h.jointMat = null;
+  delete window.__setTrackedPose;
+});
 // wall plaques: VR plaque absent on desktop; desktop plaque visible on desktop and hidden in VR
 await ev(() => {
   const { App } = window.__emb;
