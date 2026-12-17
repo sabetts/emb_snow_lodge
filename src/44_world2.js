@@ -486,7 +486,7 @@ function buildWorld(renderer) {
 
   // lone NICHE-shirt dancer deep inside the fuselage near the DJ end, facing back toward the entrance/dance floor
   {
-    const dpos = [L.fuselage.x + 0.62, 0.481, 30.4], dyaw = 0.60;
+    const dpos = [L.fuselage.x - 0.62, 0.481, 30.4], dyaw = 0.364;
     const drig = buildCyclistParts(dpos[0], dpos[2], dyaw, 'dance', {
       yOffset: dpos[1], top: [0.86, 0.84, 0.78], bottom: [0.08, 0.08, 0.11], shoe: [0.82, 0.32, 0.28],
       skin: [0.76, 0.58, 0.45], hair: [0.48, 0.20, 0.12], hairStyle: 'ponytail', woman: true,
