@@ -139,6 +139,13 @@ class Sfx {
   }
   whooshBig() { this._burst(0.5, 'bandpass', 300, 1400, 1.5, 0.16, 0, 0.1); }
   splish() { this._burst(0.45, 'bandpass', 900, 2200, 1.2, 0.16, 0, 0.02); this._burst(0.25, 'highpass', 3000, 0, 0.7, 0.07, 0.12, 0.02); }
+  retch() {
+    const d = rand(0.34, 0.52);
+    this._burst(d, 'bandpass', rand(180, 260), rand(65, 105), 2.6, 0.30, 0, 0.02);
+    this._tone('sawtooth', rand(88, 118), rand(40, 55), d * 0.9, 0.11, 0, 0.03);
+    this._tone('sine', rand(52, 70), 32, d * 1.1, 0.10, 0.04, 0.04);
+    this._burst(0.22, 'lowpass', 520, 120, 1.1, 0.11, d * 0.5, 0.02);
+  }
   update(dt) {
     if (!this.ready) return;
     const ctx = this.ctx, now = ctx.currentTime, st = this.state;

@@ -278,3 +278,14 @@ SIGN_DRAW.desktopHelp = function(c, w, h) {
     y += Math.max(62, 30 + lines.length * 33);
   }
 };
+const NICHE_TEXT = 'niche';
+function makeNicheCanvas() {
+  const W = 384, H = 128, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, W, H);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = 'italic 900 104px "Trebuchet MS", "Arial Black", sans-serif';
+  ctx.fillStyle = '#171310';
+  ctx.fillText(NICHE_TEXT, W / 2, H / 2 + 4);
+  return c;
+}

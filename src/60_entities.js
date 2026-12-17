@@ -18,6 +18,7 @@ function xrLaserColor(laserHeld, caps) {
 }
 const DEATH_FADE = 0.55, REVIVE_TIME = 1.4;
 const YETI_EAT = 1.45;
+const DANCER_CYCLE = 17.0, DANCER_PUKE_START = 11.0, DANCER_PUKE_DUR = 3.6;
 const ENV = {
   outdoor: { ambSky: [0.15, 0.195, 0.34], ambGround: [0.08, 0.105, 0.19], sunDir: V.norm([-0.45, 0.8, 0.38]), sunCol: [0.3, 0.39, 0.64], fogColor: [0.042, 0.062, 0.125], fog: [22, 94, 0.88] },
   lodge: { ambSky: [0.16, 0.105, 0.07], ambGround: [0.075, 0.048, 0.032], sunDir: [0, 1, 0], sunCol: [0, 0, 0], fogColor: [0.045, 0.032, 0.025], fog: [7, 40, 0.7] },
@@ -155,6 +156,14 @@ function initGame(renderer, sfx) {
   { const u = new Geo(); u.box(1, 1, 1, [1, 1, 1]); Game.unitBox = M(u); }
   { const u = new Geo(); u.sphere(1, 10, 7, [1, 1, 1]); Game.unitSphere = M(u); }
   Game.handMeshes = { left: M(buildHandGeo('left')), right: M(buildHandGeo('right')) };
+  Game.nicheTex = renderer.makeTexture(makeNicheCanvas());
+  {
+    const pg = new Geo();
+    pg.cyl(0.19, 0.17, 0.008, 14, [0.42, 0.52, 0.10]);
+    pg.push(); pg.translate(0.12, 0, 0.05); pg.cyl(0.11, 0.10, 0.008, 12, [0.42, 0.52, 0.10]); pg.pop();
+    pg.push(); pg.translate(-0.11, 0, -0.06); pg.cyl(0.10, 0.09, 0.008, 12, [0.38, 0.47, 0.09]); pg.pop();
+    Game.dancerPuddleMesh = M(pg);
+  }
   let b;
   // log
   b = new Geo(); b.push(); b.translate(-0.23, 0, 0); b.rotZ(-PI / 2); b.cyl(0.08, 0.076, 0.46, 8, [0.36, 0.23, 0.12], { topColor: [0.64, 0.49, 0.3] }); b.pop();
@@ -218,6 +227,14 @@ function initGame(renderer, sfx) {
     t.talk = 0; t.storyT = 0;
     t.mats = { lower: M4.create(), torso: M4.create(), head: M4.create(), armL: M4.create(), armR: M4.create() };
     poseTeller(t);
+  }
+  if (World.dancer) {
+    const dn = World.dancer, bub = dn.rig.bubbleLocal;
+    dn.t = 0; dn.puke = 0; dn.puddle = 0; dn.puking = false; dn.phase = 'dance'; dn.sfxT = 0;
+    dn.mats = { lower: M4.create(), torso: M4.create(), head: M4.create(), armL: M4.create(), armR: M4.create() };
+    dn.labelFront = M4.create(); dn.labelBack = M4.create();
+    dn.mouthLocal = [0, bub[1] - 0.42 - 0.045, bub[2] - 0.10];
+    poseDancer(dn);
   }
   // death texts (separate desktop / VR prompts, one caption per actual cause)
   const deathSet = (prompt) => ({
@@ -345,6 +362,79 @@ function raveBeat() {
   return { phase, pulse, col: mixC(cols[bar], cols[(bar + 1) % 3], 0.25 + 0.55 * phase) };
 }
 
+// ---------- lone rave dancer ----------
+function poseDancer(dn) {
+  const rig = dn.rig, mats = dn.mats, tm = Game.time || 0, beat = tm * 126 / 60 * TAU;
+  const p = clamp(dn.puke || 0, 0, 1), pp = p * p * (3 - 2 * p);
+  const bounce = 0.022 * Math.abs(Math.sin(beat)) * (1 - pp);
+  const root = M4.mul(M4.mul(rig.base, M4.translation(0, bounce, 0)), M4.rotZ((1 - pp) * 0.045 * Math.sin(beat * 0.5)));
+  M4.copy(root, mats.lower);
+  const hip = rig.hip;
+  const hipM = M4.mul(root, M4.translation(hip[0], hip[1] - 0.07 * pp, hip[2]));
+  const heave = p * (0.5 + 0.5 * Math.sin(tm * 21));
+  const lean = lerp(-0.05 - 0.045 * Math.sin(beat * 0.5 + 0.4), -0.92 - 0.08 * heave, pp);
+  const roll = lerp(0.085 * Math.sin(beat * 0.5), 0.02 * Math.sin(tm * 13) * p, pp);
+  const twist = lerp(0.16 * Math.sin(beat * 0.5 + 0.8), 0, pp);
+  const bodyM = M4.mul(hipM, M4.mul(M4.rotZ(roll), M4.mul(M4.rotX(lean), M4.rotY(twist))));
+  M4.copy(bodyM, mats.torso);
+  const neckOff = [rig.neck[0] - hip[0], rig.neck[1] - hip[1], rig.neck[2] - hip[2]];
+  const nod = lerp(-0.10 + 0.10 * Math.sin(beat), -0.65 - 0.14 * heave, pp);
+  const turn = lerp(0.18 * Math.sin(beat * 0.5 + 0.6), 0.06 * Math.sin(tm * 13), pp);
+  const tilt = lerp(0.06 * Math.sin(beat * 0.5), -0.06, pp);
+  const headM = M4.mul(M4.mul(bodyM, M4.translation(neckOff[0], neckOff[1], neckOff[2])), M4.mul(M4.mul(M4.rotZ(tilt), M4.rotX(nod)), M4.rotY(turn)));
+  M4.copy(headM, mats.head);
+  const armPose = (side, s) => {
+    const sh = rig.shoulders[side], off = [sh[0] - hip[0], sh[1] - hip[1], sh[2] - hip[2]];
+    const wave = 0.5 + 0.5 * Math.sin(beat * 0.5 + (s > 0 ? PI : 0));
+    const dancePitch = 1.15 + 0.95 * wave;
+    const danceRoll = s * (0.45 + 0.20 * Math.sin(beat * 0.5 + (s > 0 ? 0 : PI)));
+    const danceYaw = 0.15 * Math.sin(beat + s);
+    const pitch = lerp(dancePitch, 0.62 + 0.10 * heave, pp), r = lerp(danceRoll, s * 0.12, pp), yaw = lerp(danceYaw, 0, pp);
+    const delta = M4.mul(M4.mul(M4.rotZ(r), M4.rotX(pitch)), M4.rotY(yaw));
+    M4.copy(M4.mul(M4.mul(bodyM, M4.translation(off[0], off[1], off[2])), delta), mats[side]);
+  };
+  armPose('armL', -1); armPose('armR', 1);
+  const w = 0.24, h = 0.08;
+  dn.labelFront = M4.mul(M4.mul(M4.mul(bodyM, M4.translation(0, 0.29, -0.205)), M4.rotY(PI)), M4.scaling(w, h, 1));
+  dn.labelBack = M4.mul(M4.mul(bodyM, M4.translation(0, 0.31, 0.205)), M4.scaling(w, h, 1));
+  dn.mouth = M4.point(headM, dn.mouthLocal);
+  const fwd = M4.dir(rig.base, [0, 0, -1]);
+  dn.forward = [fwd[0], 0, fwd[2]];
+  dn.side = [-fwd[2], 0, fwd[0]];
+  dn.puddlePos = [rig.base[12] + fwd[0] * 0.28, 0.486, rig.base[14] + fwd[2] * 0.28];
+}
+function updateDancer(dt, ctx) {
+  const dn = World.dancer; if (!dn || !dn.mats) return;
+  dn.t = (dn.t || 0) + dt;
+  const cyc = dn.t % DANCER_CYCLE;
+  const active = cyc >= DANCER_PUKE_START && cyc < DANCER_PUKE_START + DANCER_PUKE_DUR;
+  dn.puking = active;
+  dn.phase = cyc < DANCER_PUKE_START ? 'dance' : (active ? 'puke' : 'recover');
+  if (active) {
+    dn.puddle = Math.min(1, (dn.puddle || 0) + dt * 0.45);
+    dn.puke = damp(dn.puke || 0, 1, 7, dt);
+  } else {
+    dn.puddle = Math.max(0, (dn.puddle || 0) - dt * 0.035);
+    dn.puke = damp(dn.puke || 0, 0, 4.5, dt);
+    if (dn.puke < 0.003) dn.puke = 0;
+  }
+  if (active) {
+    dn.sfxT = (dn.sfxT === undefined ? 0 : dn.sfxT) - dt;
+    if (dn.sfxT <= 0) { dn.sfxT = rand(0.38, 0.65); if (Game.zone === 'rave' && Game.sfx && Game.sfx.retch) Game.sfx.retch(); }
+  } else dn.sfxT = 0;
+  poseDancer(dn);
+  if (active) {
+    const f = dn.forward, sd = dn.side, m = dn.mouth;
+    emitRate('dancerPuke', 96, dt, () => {
+      const fs = rand(0.95, 1.85), lat = rand(-0.14, 0.14);
+      Game.glow.spawn(m[0] + rand(-0.025, 0.025), m[1] + rand(-0.02, 0.02), m[2] + rand(-0.025, 0.025),
+        f[0] * fs + sd[0] * lat, rand(-0.15, 0.65), f[2] * fs + sd[2] * lat,
+        rand(0.55, 0.85), rand(0.035, 0.065), rand(0.014, 0.028),
+        [0.62, 0.95, 0.25], 0.9, 5.2, 0.18);
+    });
+  }
+}
+
 // ---------- shared state ----------
 const Game = {
   ready: false, time: 0, hands: [], objs: [], acc: {}, renderer: null, sfx: null, gl: null,
@@ -380,6 +470,7 @@ Game.update = function (dt, ctx) {
   updateYeti(dt, ctx);
   updateZombie(dt, ctx);
   updateFireworks(dt, ctx);
+  updateDancer(dt, ctx);
   Game.glow.update(dt);
   // weather: snow blows outside, shelter fades it out indoors
   const gust = sfx && sfx.ready ? sfx.gust : (0.5 + 0.5 * Math.sin(Game.time * 0.6));
@@ -1209,5 +1300,6 @@ function resetWorld() {
     h.raise = 0; h.flt = null;
   }
   for (const tl of World.tellers) { tl.timer = 0; tl.alpha = 0; tl.alphaDraw = 0; tl.talk = 0; tl.storyT = 0; poseTeller(tl); }
+  if (World.dancer) { const dn = World.dancer; dn.t = 0; dn.puke = 0; dn.puddle = 0; dn.puking = false; dn.phase = 'dance'; dn.sfxT = 0; poseDancer(dn); }
   Game.warmFlash = 0; Game.shake = 0; Game.acc = {};
 }

@@ -484,6 +484,22 @@ function buildWorld(renderer) {
   teller('Bassline', L.fuselage.x, 34.55, 0, 'dj', { top: [0.92, 0.25, 0.65], bottom: [0.07, 0.07, 0.1], hatType: 'shades', skin: [0.45, 0.3, 0.24], longSleeve: true, yOffset: 0.98 });
   const dj = World.tellers[5]; dj.pos[1] = 0.98;
 
+  // lone NICHE-shirt dancer on a dance-floor tile, facing out toward the dance floor/door
+  {
+    const dpos = [L.fuselage.x - 0.62, 0.481, 24.4], dyaw = 2.35;
+    const drig = buildCyclistParts(dpos[0], dpos[2], dyaw, 'dance', {
+      yOffset: dpos[1], top: [0.86, 0.84, 0.78], bottom: [0.08, 0.08, 0.11], shoe: [0.82, 0.32, 0.28],
+      skin: [0.76, 0.58, 0.45], hair: [0.48, 0.20, 0.12], hairStyle: 'ponytail', woman: true,
+    });
+    const dparts = {};
+    for (const k of ['lower', 'torso', 'head', 'armL', 'armR']) {
+      const geo = drig.geo[k];
+      dparts[k] = geo.pos.length ? renderer.createMesh(geo.data()) : null;
+    }
+    World.dancer = { name: 'Niche Dancer', pos: dpos, yaw: dyaw, rig: drig, parts: dparts };
+    colCircle(dpos[0], dpos[2], 0.30);
+  }
+
   // signs
   World.signs.push({ id: 'lodge', pos: [0, 3.06, 7.57], yaw: 0, w: 3.95, h: 1.11 });
   World.signs.push({ id: 'trophy', pos: [-3.95, 1.48, 4.855], yaw: PI, w: 0.68, h: 0.68 * 88 / 512 });

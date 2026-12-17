@@ -624,6 +624,19 @@ function renderEye(viewProj, eye, camRight, camUp, camFwd) {
     if (pt.armL) R.drawMesh(pt.armL, pm.armL);
     if (pt.armR) R.drawMesh(pt.armR, pm.armR);
   }
+  // lone rave dancer + green floor puddle
+  if (World.dancer) {
+    const dn = World.dancer, pm = dn.mats, pt = dn.parts;
+    if (dn.puddle > 0.02 && Game.dancerPuddleMesh) {
+      const pmud = M4.mul(M4.mul(M4.translation(dn.puddlePos[0], dn.puddlePos[1], dn.puddlePos[2]), M4.rotY(dn.yaw + 0.35)), M4.scaling(dn.puddle, 1, dn.puddle));
+      R.drawMesh(Game.dancerPuddleMesh, pmud, { emissive: [0.10 * dn.puddle, 0.17 * dn.puddle, 0.03 * dn.puddle] });
+    }
+    if (pt.lower) R.drawMesh(pt.lower, pm.lower);
+    if (pt.torso) R.drawMesh(pt.torso, pm.torso, { emissive: [0.14, 0.13, 0.115] });
+    if (pt.head) R.drawMesh(pt.head, pm.head);
+    if (pt.armL) R.drawMesh(pt.armL, pm.armL);
+    if (pt.armR) R.drawMesh(pt.armR, pm.armR);
+  }
   R.drawMesh(M.glow, M4_IDENTITY, { unlit: true });
   // dynamic warm glow (igloo candles + stove firebox)
   const fl = fireFlicker();
@@ -717,6 +730,13 @@ function renderEye(viewProj, eye, camRight, camUp, camFwd) {
   }
   for (const tl of World.tellers) {
     if (tl.alphaDraw > 0.02 && tl.tex) R.drawSprite(tl.tex, tl.model, tl.alphaDraw);
+  }
+  if (World.dancer && Game.nicheTex) {
+    const dn = World.dancer, dx = dn.pos[0] - eye[0], dz = dn.pos[2] - eye[2];
+    if (dx * dx + dz * dz < 4900) {
+      R.drawSprite(Game.nicheTex, dn.labelFront, 1);
+      R.drawSprite(Game.nicheTex, dn.labelBack, 1);
+    }
   }
   // particles
   R.use(R.part); R.set('uViewProj', viewProj); R.set('uCamRight', camRight); R.set('uCamUp', camUp);
