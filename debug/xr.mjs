@@ -431,8 +431,8 @@ const modeUi = await ev(() => {
   };
 });
 log('mode UI', modeUi);
-check('wall plaque exists with VR controls texture', modeUi.vr && modeUi.vr.tex && modeUi.vr.xrOnly && !modeUi.vr.desktopOnly && modeUi.vr.w > 2 && Math.abs(modeUi.vr.aspect - 560 / 1024) < 0.002 && Math.abs(modeUi.vr.pos[0] - 5.93) < 0.05 && Math.abs(modeUi.vr.pos[1] - 2.5) < 0.05 && Math.abs(modeUi.vr.pos[2] - 1.75) < 0.05, modeUi.vr);
-check('desktop wall plaque is desktop-only keyboard/mouse help', modeUi.desk && modeUi.desk.tex && modeUi.desk.desktopOnly && !modeUi.desk.xrOnly && Math.abs(modeUi.desk.aspect - 560 / 1024) < 0.002 && Math.abs(modeUi.desk.pos[0] + 5.93) < 0.05 && Math.abs(modeUi.desk.pos[1] - 2.76) < 0.05 && Math.abs(modeUi.desk.pos[2] - 0.4) < 0.05, modeUi.desk);
+check('wall plaque exists with VR controls texture', modeUi.vr && modeUi.vr.tex && modeUi.vr.xrOnly && !modeUi.vr.desktopOnly && modeUi.vr.w > 2 && Math.abs(modeUi.vr.aspect - 560 / 1024) < 0.002 && Math.abs(modeUi.vr.pos[0] - 5.93) < 0.05 && Math.abs(modeUi.vr.pos[1] - 2.67) < 0.05 && Math.abs(modeUi.vr.pos[2] - 1.75) < 0.05, modeUi.vr);
+check('desktop wall plaque shares VR wall and is desktop-only', modeUi.desk && modeUi.desk.tex && modeUi.desk.desktopOnly && !modeUi.desk.xrOnly && Math.abs(modeUi.desk.aspect - 560 / 1024) < 0.002 && Math.abs(modeUi.desk.pos[0] - 5.93) < 0.05 && Math.abs(modeUi.desk.pos[1] - 1.28) < 0.05 && Math.abs(modeUi.desk.pos[2] - 1.75) < 0.05, modeUi.desk);
 check('old stories sign replaced by handlebar trophy', !modeUi.oldStories && modeUi.trophy && modeUi.trophy.type === 'drop-handlebars' && modeUi.trophy.bars === 2 && Math.abs(modeUi.trophy.pos[0] + 3.95) < 0.05 && Math.abs(modeUi.trophy.pos[1] - 2.12) < 0.05, { oldStories: modeUi.oldStories, trophy: modeUi.trophy });
 check('floating VR help HUD removed', modeUi.noHud === true, { noHud: modeUi.noHud });
 const texSel = await ev(() => {
@@ -478,7 +478,7 @@ await shot('desktop_wall.png');
 await ev(() => {
   const { App } = window.__emb;
   App.xr.active = false;
-  App.rig.pos = [-2.45, 0, 0.4]; App.rig.yaw = PI / 2; App.rig.pitch = 0.30;
+  App.rig.pos = [2.45, 0, 1.75]; App.rig.yaw = -PI / 2; App.rig.pitch = -0.06;
   stepDesktop(0.016);
   renderDesktop();
 });
