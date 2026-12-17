@@ -19,6 +19,14 @@ function xrLaserColor(laserHeld, caps) {
 const DEATH_FADE = 0.55, REVIVE_TIME = 1.4;
 const YETI_EAT = 1.45;
 const DANCER_CYCLE = 17.0, DANCER_PUKE_START = 11.0, DANCER_PUKE_DUR = 3.6;
+const DREAM_PX = 640, DREAM_W = 1.08, DREAM_H = 1.08, DREAM_NEAR = 2.35, DREAM_FAR = 3.65, DREAM_SPIN = 2.35, DREAM_FPS = 15, DREAM_FRAME = 1 / DREAM_FPS;
+const DREAM_INK = '#26344f';
+const DREAM_CLOUD_LOBES = [
+  [190, 248, 86], [232, 178, 88], [328, 150, 98], [428, 176, 92],
+  [490, 244, 84], [480, 322, 80], [410, 382, 82], [320, 394, 86],
+  [224, 380, 82], [160, 318, 80], [322, 270, 112],
+];
+const DREAM_TRAIL = [[314, 520, 17], [317, 562, 13], [320, 600, 9]];
 const ENV = {
   outdoor: { ambSky: [0.15, 0.195, 0.34], ambGround: [0.08, 0.105, 0.19], sunDir: V.norm([-0.45, 0.8, 0.38]), sunCol: [0.3, 0.39, 0.64], fogColor: [0.042, 0.062, 0.125], fog: [22, 94, 0.88] },
   lodge: { ambSky: [0.16, 0.105, 0.07], ambGround: [0.075, 0.048, 0.032], sunDir: [0, 1, 0], sunCol: [0, 0, 0], fogColor: [0.045, 0.032, 0.025], fog: [7, 40, 0.7] },
@@ -236,6 +244,17 @@ function initGame(renderer, sfx) {
     dn.mouthLocal = [0, bub[1] - 0.42 - 0.045, bub[2] - 0.10];
     poseDancer(dn);
   }
+  // Wren's dream bubble (texture is created lazily the first time the player gets close)
+  {
+    const cv = document.createElement('canvas'); cv.width = DREAM_PX; cv.height = DREAM_PX;
+    drawDreamCanvas(cv, 0);
+    const sp = World.iglooSleeper ? World.iglooSleeper.pos : [L.igloo[0] - 0.32, 0.15, L.igloo[2] + 0.10];
+    const hd = World.iglooSleeper && World.iglooSleeper.head ? World.iglooSleeper.head : [sp[0], 0.41, sp[2] - 0.51];
+    Game.iglooDream = {
+      canvas: cv, tex: null, alpha: 0, visible: false, near: false, phase: 0, drawClock: DREAM_FRAME, redraws: 0, bob: 0,
+      w: DREAM_W, h: DREAM_H, anchor: [hd[0], sp[1] + 1.03, hd[2]],
+    };
+  }
   // death texts (separate desktop / VR prompts, one caption per actual cause)
   const deathSet = (prompt) => ({
     yetiLight: renderer.makeTexture(makeDeathCanvas('yeti', 'light', prompt)),
@@ -435,6 +454,173 @@ function updateDancer(dt, ctx) {
   }
 }
 
+// ---------- Wren's dream bubble ----------
+function dreamCloudPath(ctx) {
+  ctx.beginPath();
+  for (const [x, y, r] of DREAM_CLOUD_LOBES) {
+    ctx.moveTo(x + r, y);
+    ctx.arc(x, y, r, 0, TAU);
+  }
+}
+function dreamSparkle(ctx, x, y, r, color) {
+  ctx.save(); ctx.translate(x, y); ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(0, -r);
+  ctx.quadraticCurveTo(r * 0.16, -r * 0.16, r, 0);
+  ctx.quadraticCurveTo(r * 0.16, r * 0.16, 0, r);
+  ctx.quadraticCurveTo(-r * 0.16, r * 0.16, -r, 0);
+  ctx.quadraticCurveTo(-r * 0.16, -r * 0.16, 0, -r);
+  ctx.fill(); ctx.restore();
+}
+function drawDreamUnicycle(ctx, cx, cy, spin) {
+  const ink = DREAM_INK, tire = '#2b3548', tireHi = '#7d8ca5', teal = '#1b7486', tealHi = '#6ab9c4';
+  const brass = '#dca442', brassD = '#8e6022', saddle = '#c95b35', saddleHi = '#f4b084';
+  const R = 67, rim = R - 8.5;
+  ctx.save();
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  // soft floor shadow inside the cloud
+  ctx.fillStyle = 'rgba(38,52,79,0.10)';
+  ctx.beginPath(); ctx.ellipse(cx, cy + R + 21, 67, 7, 0, 0, TAU); ctx.fill();
+  // speed lines outside the wheel
+  ctx.strokeStyle = 'rgba(27,116,134,0.42)'; ctx.lineWidth = 4.5;
+  ctx.beginPath(); ctx.arc(cx, cy, R + 13, -2.42, -2.0); ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, cy, R + 13, -0.86, -0.44); ctx.stroke();
+  ctx.strokeStyle = 'rgba(27,116,134,0.26)'; ctx.lineWidth = 3.5;
+  ctx.beginPath(); ctx.arc(cx, cy, R + 20, -2.35, -2.04); ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, cy, R + 20, -0.79, -0.48); ctx.stroke();
+  // translucent wheel well
+  ctx.beginPath(); ctx.arc(cx, cy, rim, 0, TAU); ctx.fillStyle = 'rgba(154,211,224,0.20)'; ctx.fill();
+  // rotating spokes, one accent spoke makes the spin obvious
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(spin);
+  for (let i = 0; i < 8; i++) {
+    const a = i * TAU / 8, c = Math.cos(a), s = Math.sin(a);
+    ctx.beginPath(); ctx.moveTo(c * 9, s * 9); ctx.lineTo(c * (rim - 3), s * (rim - 3));
+    ctx.strokeStyle = i === 0 ? '#cf6a3f' : '#657a96';
+    ctx.lineWidth = i === 0 ? 3.6 : 2.4; ctx.stroke();
+    ctx.beginPath(); ctx.arc(c * (rim - 3), s * (rim - 3), 2.2, 0, TAU); ctx.fillStyle = brassD; ctx.fill();
+  }
+  ctx.restore();
+  // tire: ink casing, rubber, brass rim
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.strokeStyle = ink; ctx.lineWidth = 16; ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.strokeStyle = tire; ctx.lineWidth = 10; ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, cy, R - 9.5, 0, TAU); ctx.strokeStyle = brass; ctx.lineWidth = 4.5; ctx.stroke();
+  // rotating tread flecks on the tire
+  for (let i = 0; i < 12; i++) {
+    const a = spin + i * TAU / 12;
+    ctx.beginPath(); ctx.arc(cx, cy, R, a, a + 0.115);
+    ctx.strokeStyle = i === 0 ? '#f0bd5e' : tireHi; ctx.lineWidth = 3; ctx.stroke();
+  }
+  // fork / seatpost from hub up past the tire
+  const poleTop = cy - R - 20;
+  ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx, poleTop); ctx.strokeStyle = ink; ctx.lineWidth = 15; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx, poleTop); ctx.strokeStyle = teal; ctx.lineWidth = 8; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(cx - 2.2, cy - R - 2); ctx.lineTo(cx - 2.2, poleTop + 4); ctx.strokeStyle = tealHi; ctx.lineWidth = 2.2; ctx.stroke();
+  // fork crown at the top of the wheel
+  ctx.fillStyle = teal; ctx.strokeStyle = ink; ctx.lineWidth = 4;
+  rr(ctx, cx - 12, cy - R - 5, 24, 11, 4); ctx.fill(); ctx.stroke();
+  // saddle
+  ctx.save(); ctx.translate(cx, poleTop + 1);
+  ctx.beginPath();
+  ctx.moveTo(-27, -1);
+  ctx.quadraticCurveTo(-26, -11, -9, -10);
+  ctx.lineTo(11, -9);
+  ctx.quadraticCurveTo(27, -9, 30, -2);
+  ctx.quadraticCurveTo(31, 4, 17, 5);
+  ctx.lineTo(-10, 6);
+  ctx.quadraticCurveTo(-26, 5, -27, -1);
+  ctx.closePath();
+  ctx.fillStyle = saddle; ctx.fill(); ctx.strokeStyle = ink; ctx.lineWidth = 4.5; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-14, -3.5); ctx.quadraticCurveTo(1, -5, 17, -3.5);
+  ctx.strokeStyle = saddleHi; ctx.lineWidth = 3; ctx.stroke();
+  ctx.restore();
+  // cranks + pedals orbit the hub, staying level enough to read as pedals
+  const crank = 29;
+  for (let s = 0; s < 2; s++) {
+    const a = spin + s * PI;
+    const px = cx + Math.cos(a) * crank, py = cy + Math.sin(a) * crank;
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(px, py); ctx.strokeStyle = ink; ctx.lineWidth = 11; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(px, py); ctx.strokeStyle = '#c4ced8'; ctx.lineWidth = 5.5; ctx.stroke();
+    ctx.save(); ctx.translate(px, py); ctx.rotate(Math.sin(a + 0.4) * 0.12);
+    ctx.fillStyle = '#eba93f'; ctx.strokeStyle = ink; ctx.lineWidth = 4;
+    rr(ctx, -13, -5.5, 26, 11, 4.5); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,235,180,0.8)'; rr(ctx, -8, -3, 16, 2.5, 1.2); ctx.fill();
+    ctx.restore();
+  }
+  // hub cap over the crank joint
+  ctx.beginPath(); ctx.arc(cx, cy, 11.5, 0, TAU); ctx.fillStyle = brass; ctx.fill(); ctx.strokeStyle = ink; ctx.lineWidth = 4; ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, cy, 4, 0, TAU); ctx.fillStyle = '#fff3d0'; ctx.fill();
+  ctx.restore();
+}
+function drawDreamCanvas(c, spin) {
+  const ctx = c.getContext('2d'), W = c.width, H = c.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.save();
+  // thought dots trailing up to the cloud
+  for (const [x, y, r] of DREAM_TRAIL) {
+    ctx.beginPath(); ctx.arc(x, y, r, 0, TAU);
+    ctx.lineWidth = 7; ctx.strokeStyle = DREAM_INK; ctx.stroke();
+    ctx.fillStyle = '#f7efdd'; ctx.fill();
+  }
+  // puffy cloud: draw all outlines first, then cover the interior seams with fill
+  ctx.save();
+  ctx.shadowColor = 'rgba(175,220,255,0.42)'; ctx.shadowBlur = 22;
+  dreamCloudPath(ctx); ctx.lineWidth = 26; ctx.strokeStyle = DREAM_INK; ctx.stroke();
+  ctx.shadowBlur = 0;
+  dreamCloudPath(ctx); ctx.fillStyle = '#f8f1df'; ctx.fill();
+  ctx.restore();
+  // soft shading clipped to the cloud
+  ctx.save(); dreamCloudPath(ctx); ctx.clip();
+  const g = ctx.createLinearGradient(0, 70, 40, 480);
+  g.addColorStop(0, 'rgba(255,253,243,0.95)'); g.addColorStop(0.58, 'rgba(249,241,224,0.10)'); g.addColorStop(1, 'rgba(207,226,234,0.55)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = 'rgba(255,255,255,0.78)'; ctx.lineWidth = 8; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.arc(328, 149, 77, Math.PI * 1.14, Math.PI * 1.48); ctx.stroke();
+  ctx.beginPath(); ctx.arc(191, 247, 64, Math.PI * 1.02, Math.PI * 1.34); ctx.stroke();
+  ctx.beginPath(); ctx.arc(432, 177, 69, Math.PI * 1.18, Math.PI * 1.47); ctx.stroke();
+  ctx.restore();
+  // small dreamy sparkles in the cloud corners
+  dreamSparkle(ctx, 171, 206, 10, 'rgba(211,161,73,0.72)');
+  dreamSparkle(ctx, 472, 168, 8, 'rgba(211,161,73,0.58)');
+  dreamSparkle(ctx, 475, 318, 6, 'rgba(211,161,73,0.45)');
+  // draw the unicycle large enough to read clearly from across the igloo
+  ctx.save();
+  ctx.translate(326, 286); ctx.scale(1.38, 1.38);
+  drawDreamUnicycle(ctx, 0, 0, spin || 0);
+  ctx.restore();
+  ctx.restore();
+}
+function updateIglooDream(dt, ctx) {
+  const D = Game.iglooDream, s = World.iglooSleeper;
+  if (!D || !s) return;
+  const dx = ctx.headPos[0] - s.pos[0], dz = ctx.headPos[2] - s.pos[2];
+  const dist = Math.hypot(dx, dz);
+  const show = Game.zone === 'igloo' && Game.death.state === 'alive' && dist < DREAM_FAR;
+  const target = show ? 1 - smoothstep(DREAM_NEAR, DREAM_FAR, dist) : 0;
+  D.dist = dist; D.near = show;
+  D.alpha = damp(D.alpha || 0, target, target > D.alpha ? 5 : 7, dt);
+  if (D.alpha < 0.012) D.alpha = 0;
+  if (D.alpha > 0.994) D.alpha = 1;
+  D.visible = D.alpha > 0.02;
+  D.bob = Math.sin(Game.time * 1.55) * 0.024;
+  if (D.visible) {
+    D.phase = (D.phase || 0) + dt * DREAM_SPIN;
+    D.drawClock = (D.drawClock || 0) + dt;
+    if (!D.tex || D.drawClock >= DREAM_FRAME) {
+      D.drawClock = 0;
+      D.redraws = (D.redraws || 0) + 1;
+      drawDreamCanvas(D.canvas, D.phase);
+      if (D.tex) Game.renderer.updateTexture(D.tex, D.canvas);
+      else D.tex = Game.renderer.makeTexture(D.canvas);
+    }
+  } else {
+    D.drawClock = DREAM_FRAME;
+  }
+}
+function dreamBillboard(D, camRight, camUp, camFwd) {
+  const w = D.w, h = D.h;
+  return M4.basis(camRight[0] * w, camRight[1] * w, camRight[2] * w, camUp[0] * h, camUp[1] * h, camUp[2] * h, -camFwd[0], -camFwd[1], -camFwd[2], D.anchor[0], D.anchor[1] + (D.bob || 0), D.anchor[2]);
+}
+
 // ---------- shared state ----------
 const Game = {
   ready: false, time: 0, hands: [], objs: [], acc: {}, renderer: null, sfx: null, gl: null,
@@ -471,6 +657,7 @@ Game.update = function (dt, ctx) {
   updateZombie(dt, ctx);
   updateFireworks(dt, ctx);
   updateDancer(dt, ctx);
+  updateIglooDream(dt, ctx);
   Game.glow.update(dt);
   // weather: snow blows outside, shelter fades it out indoors
   const gust = sfx && sfx.ready ? sfx.gust : (0.5 + 0.5 * Math.sin(Game.time * 0.6));
@@ -1301,5 +1488,7 @@ function resetWorld() {
   }
   for (const tl of World.tellers) { tl.timer = 0; tl.alpha = 0; tl.alphaDraw = 0; tl.talk = 0; tl.storyT = 0; poseTeller(tl); }
   if (World.dancer) { const dn = World.dancer; dn.t = 0; dn.puke = 0; dn.puddle = 0; dn.puking = false; dn.phase = 'dance'; dn.sfxT = 0; poseDancer(dn); }
+  const D = Game.iglooDream;
+  if (D) { D.alpha = 0; D.visible = false; D.near = false; D.phase = 0; D.drawClock = DREAM_FRAME; D.bob = 0; }
   Game.warmFlash = 0; Game.shake = 0; Game.acc = {};
 }

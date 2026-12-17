@@ -269,7 +269,7 @@ function buildIgloo(g, glow, dWarm) {
   colRing(ix, iz, 4.2, 0.7, { x0: ix + 2.1, x1: ix + 7, z0: iz - 0.82, z1: iz + 0.82 });
   colBox(ix + 3.5, ix + 5.6, iz - 1.22, iz - 0.82); colBox(ix + 3.5, ix + 5.6, iz + 0.82, iz + 1.22);
   colBox(ix - 2.9, ix - 1.7, iz - 0.6, iz + 0.6);
-  World.iglooSleeper = { name: 'Wren', pos: [ix - 0.32, 0.15, iz + 0.10], sleeping: true };
+  World.iglooSleeper = { name: 'Wren', pos: [ix - 0.32, 0.15, iz + 0.10], head: [ix - 0.32, 0.41, iz - 0.41], sleeping: true };
 }
 
 // ---------- rave fuselage ----------

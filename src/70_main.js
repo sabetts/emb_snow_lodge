@@ -728,6 +728,10 @@ function renderEye(viewProj, eye, camRight, camUp, camFwd) {
     if (dx * dx + dz * dz > 4900) continue;
     R.drawSprite(s.tex, sp.model, 1);
   }
+  const dr = Game.iglooDream;
+  if (dr && dr.visible && dr.alpha > 0.02 && dr.tex) {
+    R.drawSprite(dr.tex, dreamBillboard(dr, camRight, camUp, camFwd), dr.alpha);
+  }
   for (const tl of World.tellers) {
     if (tl.alphaDraw > 0.02 && tl.tex) R.drawSprite(tl.tex, tl.model, tl.alphaDraw);
   }
