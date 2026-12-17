@@ -284,6 +284,24 @@ const handOut = await ev(() => {
 });
 log('two XR hands', handOut);
 check('XR shows one hand mesh per controller/hand', handOut.meshes && handOut.leftActive && handOut.rightActive && handOut.leftPos[0] !== handOut.rightPos[0], handOut);
+const gloveOut = await ev(() => ({
+  leather: GLOVE_LEATHER, skin: GLOVE_SKIN, mesh: GLOVE_MESH, velcro: GLOVE_VELCRO, accentGone: typeof XR_ACCENT === 'undefined',
+}));
+log('glove palette', gloveOut);
+check('gloves use leather, black mesh, velcro and skin tips', gloveOut.accentGone && gloveOut.leather[0] > 0.4 && gloveOut.skin[0] > 0.6 && gloveOut.mesh[0] < 0.1 && gloveOut.velcro[0] < 0.1, gloveOut);
+// laser colors follow hover context: yellow idle, cyan triggerable, red-orange grabbable/tether-held
+const laserColors = await ev(() => {
+  const same = (a, b) => a && b && a.length === b.length && a.every((v, i) => v === b[i]);
+  const cap = (grab, click) => Game.caps({ draggable: grab, clickable: click });
+  const none = xrLaserColor(false, null), trig = xrLaserColor(false, cap(false, true));
+  const grab = xrLaserColor(false, cap(true, false)), both = xrLaserColor(false, cap(true, true)), held = xrLaserColor(true, null);
+  return {
+    ok: same(none, LASER_COL_IDLE) && same(trig, LASER_COL_TRIGGER) && same(grab, LASER_COL_GRAB) && same(both, LASER_COL_TRIGGER) && same(held, LASER_COL_GRAB),
+    none: none.map(v => +v.toFixed(2)), trigger: trig.map(v => +v.toFixed(2)), grab: grab.map(v => +v.toFixed(2)), held: held.map(v => +v.toFixed(2)),
+  };
+});
+log('laser context colors', laserColors);
+check('XR lasers are yellow idle / cyan trigger / red-orange grab', laserColors.ok, laserColors);
 // fallback (no gripSpace, e.g. hand tracking / simple pointer): hand aims along the ray
 const fb = await ev(() => {
   X.use('right'); X.src.gripSpace = null; X.aim([4.6, 1.3, -3.4], [4.6, 5.5, -3.6]); X.shot(4);

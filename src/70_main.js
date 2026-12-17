@@ -691,21 +691,21 @@ function renderEye(viewProj, eye, camRight, camUp, camFwd) {
       const laserHeld = !!(h.held && h.heldMode === 'laser');
       if (h.held && !laserHeld) continue; // squeezed in the hand: no beam
       if (!h.held && !h.laserOn) continue; // trigger not holding the laser on
-      const col = XR_ACCENT;
-      let end, rs = 0.02, fade = 1;
+      let end, rs = 0.02, fade = 1, caps = null;
       if (laserHeld) {
         const c = h.held.c || V.add(h.rayO, V.scale(h.rayD, h.grabDist));
         end = [c[0], c[1], c[2]];
         rs = 0.045;
       } else {
         const ho = h.hover && h.hover.obj;
-        const caps = ho ? Game.caps(ho) : null;
+        caps = ho ? Game.caps(ho) : null;
         const clickOnly = caps && caps.click && !caps.grab, both = caps && caps.click && caps.grab;
         if (caps) rs = clickOnly ? 0.036 : (both ? 0.05 : 0.045);
         const tHit = caps ? Math.min(LASER_RANGE, h.hover.t + (ho.pickR || 0.2)) : LASER_RANGE;
         end = V.add(h.rayO, V.scale(h.rayD, tHit));
         if (!caps) fade = clamp(1 - (h.laserIdle - (LASER_IDLE - 0.35)) / 0.35, 0, 1); // dims out over the last ~0.3 s
       }
+      const col = xrLaserColor(laserHeld, caps);
       const d = V.sub(end, h.rayO), len = V.len(d);
       if (len > 0.02 && fade > 0.01) {
         const mid = V.scale(V.add(h.rayO, end), 0.5);

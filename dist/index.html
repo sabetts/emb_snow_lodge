@@ -2185,7 +2185,18 @@ const KETTLE_SPOUT = [0.286, 0.28, 0], CUP_RIM = [0, 0.125, 0], FL_LENS = [0, 0,
 const TETHER_MIN = 0.12, TETHER_MAX = 4.5, TETHER_SPEED = 3.2, SPIN_SPEED = 2.2;
 const LASER_IDLE = 5.0, LASER_RANGE = 4.5, JOY_DEAD = 0.2, HAND_REACH = 0.42, XR_WALK_SPEED = 5.0;
 const XR_TARGET_EYE_Y = 1.68;
-const XR_ACCENT = [1.0, 0.62, 0.30], XR_HAND_EMISSIVE = [0.10, 0.062, 0.028];
+const LASER_COL_IDLE = [1.0, 0.82, 0.20], LASER_COL_TRIGGER = [0.25, 0.85, 1.0], LASER_COL_GRAB = [1.0, 0.34, 0.10];
+const GLOVE_LEATHER = [0.56, 0.35, 0.18], GLOVE_LEATHER_DARK = [0.38, 0.22, 0.11], GLOVE_SKIN = [0.74, 0.54, 0.41];
+const GLOVE_MESH = [0.04, 0.044, 0.052], GLOVE_MESH_HI = [0.13, 0.14, 0.16], GLOVE_SLEEVE = [0.08, 0.085, 0.105];
+const GLOVE_VELCRO = [0.055, 0.058, 0.066], GLOVE_VELCRO_RIB = [0.17, 0.175, 0.19];
+const XR_HAND_EMISSIVE = [0.055, 0.045, 0.035];
+function xrLaserColor(laserHeld, caps) {
+  if (laserHeld) return LASER_COL_GRAB;
+  if (!caps) return LASER_COL_IDLE;
+  if (caps.click) return LASER_COL_TRIGGER;
+  if (caps.grab) return LASER_COL_GRAB;
+  return LASER_COL_IDLE;
+}
 const DEATH_FADE = 0.55, REVIVE_TIME = 1.4;
 const YETI_EAT = 1.45;
 const ENV = {
@@ -2284,22 +2295,33 @@ class SnowField {
 function buildHandGeo(id) {
   const g = new Geo();
   const mirror = id === 'left' ? 1 : -1;
-  const glove = [0.36, 0.30, 0.25], sleeve = [0.10, 0.12, 0.16];
-  const accent = XR_ACCENT;
-  // cuff / wrist points back toward the arm (+Z); fingers point along the aim (-Z)
-  g.tube([0, 0, 0.02], [0, 0.002, 0.15], 0.048, sleeve, 10, 0.058, true);
-  g.push(); g.translate(0, 0.001, 0.045); g.rotX(PI / 2); g.torus(0.051, 0.010, 12, 5, accent); g.pop();
-  g.push(); g.translate(0, 0, -0.035); g.scale(1.0, 0.56, 1.16); g.sphere(0.064, 9, 5, glove); g.pop();
-  g.push(); g.translate(0, 0.030, -0.035); g.box(0.066, 0.012, 0.052, accent); g.pop();
+  // short dark sleeve behind the glove (+Z); fingers point along the aim (-Z)
+  g.tube([0, 0, 0.070], [0, 0.002, 0.175], 0.044, GLOVE_SLEEVE, 10, 0.052, true);
+  // leather fingerless glove palm / back and padded palm underside
+  g.push(); g.translate(0, 0, -0.035); g.scale(1.0, 0.56, 1.16); g.sphere(0.065, 9, 5, GLOVE_LEATHER); g.pop();
+  g.ellipsoid(0, -0.024, -0.038, 0.052, 0.014, 0.062, 9, 4, GLOVE_LEATHER_DARK);
+  g.tube([0, 0, 0.002], [0, 0.002, 0.086], 0.048, GLOVE_LEATHER, 10, 0.051, true);
+  // black mesh panel on the back of the hand with raised crosshatch ribs
+  g.push(); g.translate(0, 0.026, -0.040); g.scale(1.0, 0.30, 1.05); g.sphere(0.058, 8, 4, GLOVE_MESH); g.pop();
+  for (const mz of [-0.080, -0.058, -0.036, -0.014]) { g.push(); g.translate(0, 0.044, mz); g.box(0.074, 0.0035, 0.0045, GLOVE_MESH_HI); g.pop(); }
+  for (const mx of [-0.030, 0.0, 0.030]) { g.push(); g.translate(mx, 0.044, -0.047); g.box(0.0045, 0.0035, 0.076, GLOVE_MESH_HI); g.pop(); }
+  // velcro wrist strap wrapping the glove with a raised ribbed closure tab on the back
+  g.push(); g.translate(0, 0.001, 0.030); g.rotX(PI / 2); g.torus(0.050, 0.011, 12, 5, GLOVE_VELCRO); g.pop();
+  g.push(); g.translate(0, 0.052, 0.022); g.box(0.060, 0.014, 0.040, GLOVE_VELCRO); g.pop();
+  for (let i = 0; i < 4; i++) { g.push(); g.translate(0, 0.061, 0.008 + i * 0.010); g.box(0.040, 0.0035, 0.005, GLOVE_VELCRO_RIB); g.pop(); }
+  // fingerless fingers: leather base + cutoff trim, bare skin fingertips
   const fxs = [-0.045, -0.015, 0.015, 0.045], lens = [0.070, 0.084, 0.080, 0.062];
   for (let i = 0; i < 4; i++) {
     const x = fxs[i], L = lens[i];
-    const b0 = [x, 0.004, -0.095], m = [x * 1.01, -0.006, -0.095 - L * 0.55], t = [x * 1.03, -0.028, -0.095 - L];
-    g.tube(b0, m, 0.014, glove, 6, 0.013, false);
-    g.tube(m, t, 0.013, glove, 6, 0.011, true);
+    const b0 = [x, 0.004, -0.095], m = [x * 1.01, -0.004, -0.095 - L * 0.42], t = [x * 1.03, -0.024, -0.095 - L];
+    g.tube(b0, m, 0.0145, GLOVE_LEATHER, 6, 0.0135, false);
+    g.tube(m, t, 0.0125, GLOVE_SKIN, 6, 0.0105, true);
+    g.push(); g.translate(m[0], m[1], m[2]); g.rotX(PI / 2); g.torus(0.0135, 0.003, 8, 4, GLOVE_LEATHER_DARK); g.pop();
   }
-  g.tube([mirror * 0.055, -0.004, -0.025], [mirror * 0.096, -0.012, -0.050], 0.016, glove, 6, 0.014, false);
-  g.tube([mirror * 0.096, -0.012, -0.050], [mirror * 0.114, -0.030, -0.090], 0.014, glove, 6, 0.011, true);
+  // mirrored thumb: leather base + cutoff, bare skin tip
+  const tb = [mirror * 0.050, -0.004, -0.020], tm = [mirror * 0.084, -0.010, -0.045], tt = [mirror * 0.114, -0.028, -0.090];
+  g.tube(tb, tm, 0.016, GLOVE_LEATHER, 6, 0.0145, false);
+  g.tube(tm, tt, 0.0135, GLOVE_SKIN, 6, 0.011, true);
   return g;
 }
 
@@ -4066,21 +4088,21 @@ function renderEye(viewProj, eye, camRight, camUp, camFwd) {
       const laserHeld = !!(h.held && h.heldMode === 'laser');
       if (h.held && !laserHeld) continue; // squeezed in the hand: no beam
       if (!h.held && !h.laserOn) continue; // trigger not holding the laser on
-      const col = XR_ACCENT;
-      let end, rs = 0.02, fade = 1;
+      let end, rs = 0.02, fade = 1, caps = null;
       if (laserHeld) {
         const c = h.held.c || V.add(h.rayO, V.scale(h.rayD, h.grabDist));
         end = [c[0], c[1], c[2]];
         rs = 0.045;
       } else {
         const ho = h.hover && h.hover.obj;
-        const caps = ho ? Game.caps(ho) : null;
+        caps = ho ? Game.caps(ho) : null;
         const clickOnly = caps && caps.click && !caps.grab, both = caps && caps.click && caps.grab;
         if (caps) rs = clickOnly ? 0.036 : (both ? 0.05 : 0.045);
         const tHit = caps ? Math.min(LASER_RANGE, h.hover.t + (ho.pickR || 0.2)) : LASER_RANGE;
         end = V.add(h.rayO, V.scale(h.rayD, tHit));
         if (!caps) fade = clamp(1 - (h.laserIdle - (LASER_IDLE - 0.35)) / 0.35, 0, 1); // dims out over the last ~0.3 s
       }
+      const col = xrLaserColor(laserHeld, caps);
       const d = V.sub(end, h.rayO), len = V.len(d);
       if (len > 0.02 && fade > 0.01) {
         const mid = V.scale(V.add(h.rayO, end), 0.5);
