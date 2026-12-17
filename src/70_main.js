@@ -1,7 +1,7 @@
 // App bootstrap: player rig, desktop controls, WebXR session + controllers, rendering, UI.
 const App = {
   started: false, keys: {}, mouseR: false, mouseL: false, dragging: false, sprint: false, lastFwdTap: 0, lastFwdKey: '', lastT: 0, lastDesktopT: 0, cross: null,
-  hands: null, view: null, idle: false, hintTimer: 0,
+  hands: null, view: null, idle: false,
   xr: { active: false, session: null, refSpace: null, layer: null, yOff: 0, eyeCalibrated: true, last: 0, turnCd: 0 },
 };
 const _lp = new Float32Array(48), _lc = new Float32Array(36), _clear = [0, 0, 0, 1];
@@ -33,8 +33,8 @@ function boot() {
   App.view = { eye: [0, 1.66, 3.2], fwd: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0] };
 
   // UI wiring
-  const startEl = document.getElementById('start'), vrbtn = document.getElementById('vrbtn'), hint = document.getElementById('hint'), dot = document.getElementById('dot');
-  App.ui = { startEl, vrbtn, hint, dot };
+  const startEl = document.getElementById('start'), vrbtn = document.getElementById('vrbtn'), dot = document.getElementById('dot');
+  App.ui = { startEl, vrbtn, dot };
   startEl.addEventListener('click', () => {
     if (App.started) return;
     beginPlay();
@@ -137,21 +137,6 @@ function beginPlay() {
   try { startAudio(); } catch (e) { console.warn('audio init failed', e); }
   App.ui.dot.style.display = 'block'; App.cross = null; App.ui.dot.className = '';
   App.sprint = false; App.mouseR = false; App.mouseL = false;
-  setHintMode();
-}
-function setHintMode() {
-  const hint = App.ui && App.ui.hint;
-  if (!hint) return;
-  clearTimeout(App.hintTimer);
-  if (App.xr.active) {
-    hint.textContent = '';
-    hint.style.display = 'none';
-    return;
-  }
-  hint.textContent = HELP_DESKTOP;
-  hint.style.display = '';
-  hint.classList.remove('fade');
-  App.hintTimer = setTimeout(() => hint.classList.add('fade'), 11000);
 }
 function startAudio() {
   const sfx = App.sfx;
@@ -300,7 +285,6 @@ async function enterVR() {
     App.mouseR = false; App.mouseL = false; App.dragging = false; App.keys = {}; App.sprint = false; App.lastFwdTap = 0; App.lastFwdKey = '';
     if (document.exitPointerLock && document.pointerLockElement) document.exitPointerLock();
     App.ui.startEl.classList.add('hide');
-    setHintMode();
     App.ui.dot.style.display = 'none'; App.ui.vrbtn.style.display = 'none';
     session.addEventListener('selectstart', (e) => { if (e.inputSource) e.inputSource._embSelect = true; });
     session.addEventListener('selectend', (e) => { if (e.inputSource) e.inputSource._embSelect = false; });
@@ -310,7 +294,7 @@ async function enterVR() {
       for (const h of App.hands) { h.active = false; h.held = null; h.heldMode = null; h.grabBtn = null; h.tether = false; h.grabOff = [0, 0, 0]; h.prevGrab = false; h.grabInput = false; h.btnTrig = false; h.btnSq = false; h.prevTrig = false; h.prevSq = false; h.laserOn = false; h.laserIdle = 0; h.grabDist = 0; h.spin = 0; h.grabYaw = 0; h.joyX = 0; h.joyY = 0; h.stickX = 0; h.stickY = 0; h.raise = 0; h._seen = false; h.grace = 0; h._stale = false; h.flt = null; h.hover = null; h.viewLock = false; h.viewBasis = null; h.viewP0 = null; h.viewModel = null; h.tip = false; h.prevTip = false; }
       App.lastDesktopT = performance.now();
       App.ui.vrbtn.textContent = 'Enter VR'; App.ui.vrbtn.style.display = 'block';
-      App.ui.dot.style.display = 'block'; setHintMode();
+      App.ui.dot.style.display = 'block';
       if (gl.bindFramebuffer) gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       resizeCanvas();
     });
@@ -726,6 +710,7 @@ function renderEye(viewProj, eye, camRight, camUp, camFwd) {
   for (const sp of App.signSprites) {
     const s = sp.sign; if (!s.tex) continue;
     if (s.xrOnly && !App.xr.active) continue;
+    if (s.desktopOnly && App.xr.active) continue;
     const dx = s.pos[0] - eye[0], dz = s.pos[2] - eye[2];
     if (dx * dx + dz * dz > 4900) continue;
     R.drawSprite(s.tex, sp.model, 1);

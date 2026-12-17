@@ -31,9 +31,6 @@
   #dot.both { width:22px; height:22px; border-width:2px; border-color:#ffc76a;
     background: radial-gradient(circle, #ffffff 0 2.2px, transparent 2.8px); box-shadow: 0 0 0 2px rgba(120,215,255,.85), 0 0 14px rgba(255,200,110,.65); }
   #dot.off { opacity:0; }
-  #hint { position:fixed; left:14px; bottom:14px; right:178px; z-index:5; font-size: 11px; line-height:1.5; letter-spacing:.14em; color: rgba(243,231,208,.55);
-    text-transform: uppercase; pointer-events:none; transition: opacity 2s; }
-  #hint.fade { opacity: 0; }
   #err { position:fixed; inset:0; display:none; align-items:center; justify-content:center; padding:30px; text-align:center; z-index:20;
     background: rgba(5,7,13,.95); color:#ffb0a0; font-size:14px; white-space:pre-wrap; }
 </style>
@@ -41,7 +38,6 @@
 <body>
 <canvas id="c"></canvas>
 <div id="dot"></div>
-<div id="hint"></div>
 <button id="vrbtn">Enter VR</button>
 <div id="start">
   <h1><span>Embodied</span><span>Moon Bananas</span></h1>

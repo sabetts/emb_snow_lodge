@@ -327,13 +327,57 @@ function buildCyclistParts(x, z, yaw, pose, o) {
       lower.push(); lower.translate(s * 0.11, 0.05, -0.05 - step); lower.box(0.095, 0.09, 0.26, shoe); lower.pop();
     }
   }
+  const wallLean = o.wallLean || 0;
+  const rootM = M4.mul(M4.mul(M4.translation(x, oy, z), M4.rotY(yaw)), M4.rotX(wallLean));
   return {
-    base: M4.mul(M4.translation(x, oy, z), M4.rotY(yaw)),
+    base: rootM,
     hip, neck,
     shoulders: { armL: armL.shoulder, armR: armR.shoulder },
     bubbleLocal: [0, headY + 0.42 - neck[1], headZ - neck[2]],
     geo: { lower, torso, head, armL: armL.geo, armR: armR.geo },
   };
+}
+
+// ---------- mounted handlebar trophy ----------
+function addHandlebarTrophy(g, x, y, z) {
+  g.push(); g.translate(x, y, z);
+  const wood = [0.30, 0.18, 0.085], woodD = [0.15, 0.085, 0.04], woodL = [0.41, 0.26, 0.12], brass = [0.78, 0.58, 0.24];
+  const steel = [0.55, 0.60, 0.68], black = [0.055, 0.055, 0.06], tape = [0.13, 0.085, 0.055], tapeHi = [0.22, 0.14, 0.085];
+  // oval wooden crest mounted on the wall; front faces -Z into the room
+  g.push(); g.rotX(PI / 2); g.cyl(0.50, 0.50, 0.06, 20, woodD); g.pop();
+  g.push(); g.translate(0, 0, -0.018); g.rotX(PI / 2); g.cyl(0.468, 0.45, 0.035, 20, woodL, { topColor: wood }); g.pop();
+  g.push(); g.translate(0, 0, -0.036); g.rotX(PI / 2); g.torus(0.485, 0.022, 22, 5, brass); g.pop();
+  for (const [nx, ny] of [[-0.38, 0.29], [0.38, 0.29], [-0.38, -0.29], [0.38, -0.29]]) {
+    g.push(); g.translate(nx, ny, -0.042); g.rotX(PI / 2); g.cyl(0.018, 0.018, 0.015, 8, brass); g.pop();
+  }
+  // stem boss and clamp
+  g.push(); g.translate(0, 0.05, -0.055); g.rotX(PI / 2); g.cyl(0.060, 0.068, 0.07, 10, steel); g.pop();
+  g.push(); g.translate(0, 0.05, -0.10); g.box(0.145, 0.105, 0.095, black); g.pop();
+  // drop bars flipped upward/outward like antlers/horns
+  for (const s of [-1, 1]) {
+    const pts = [
+      [s * 0.055, 0.09, -0.125], [s * 0.22, 0.12, -0.165], [s * 0.39, 0.185, -0.155],
+      [s * 0.515, 0.31, -0.115], [s * 0.585, 0.465, -0.075], [s * 0.545, 0.605, -0.095], [s * 0.455, 0.695, -0.12],
+    ];
+    const rad = [0.030, 0.028, 0.027, 0.026, 0.025, 0.023, 0.020];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const col = i === 0 ? steel : (i === 5 ? black : (i % 2 ? tape : tapeHi));
+      g.tube(pts[i], pts[i + 1], rad[i], col, 8, rad[i + 1], i === 0 || i === 5);
+      if (i >= 1 && i < 5) g.sphere(pts[i][0], pts[i][1], pts[i][2], rad[i] * 1.04, 7, 4, col);
+    }
+    g.sphere(pts[6][0], pts[6][1], pts[6][2], rad[6] * 1.05, 7, 4, black);
+    // rubber brake hood + steel lever tine near each horn tip
+    g.tube([s * 0.57, 0.45, -0.09], [s * 0.595, 0.555, -0.19], 0.035, black, 7, 0.030, true);
+    g.tube([s * 0.595, 0.555, -0.19], [s * 0.52, 0.43, -0.27], 0.014, steel, 6, 0.010, true);
+    for (const [px, py, pz, rr] of [[s * 0.25, 0.132, -0.163, 0.031], [s * 0.35, 0.17, -0.157, 0.031]]) {
+      g.push(); g.translate(px, py, pz); g.rotX(PI / 2); g.torus(rr, 0.007, 10, 4, tapeHi); g.pop();
+    }
+  }
+  // brass caption plate below the crest
+  g.push(); g.translate(0, -0.64, -0.045); g.box(0.72, 0.14, 0.035, brass, { topColor: [0.9, 0.72, 0.36] }); g.pop();
+  for (const s of [-1, 1]) { g.push(); g.translate(s * 0.31, -0.64, -0.066); g.rotX(PI / 2); g.cyl(0.012, 0.012, 0.012, 6, [0.2, 0.16, 0.1]); g.pop(); }
+  g.pop();
+  World.handlebarTrophy = { pos: [x, y, z], type: 'drop-handlebars', bars: 2, plaqueRadius: 0.52, captionY: y - 0.64 };
 }
 
 // ---------- lodge ----------
@@ -406,6 +450,7 @@ function buildLodge(g, glow, warmGlow) {
   buildFireplace(g, glow, warmGlow);
   buildKitchen(g, glow, warmGlow);
   buildLodgeFurniture(g, glow);
+  addHandlebarTrophy(g, -3.95, 2.12, 4.93);
 }
 
 function buildFireplace(g, glow, warmGlow) {

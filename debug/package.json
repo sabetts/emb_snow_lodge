@@ -12,6 +12,7 @@
     "rave": "node rave.mjs",
     "statue": "node statue.mjs",
     "story": "node story.mjs",
+    "decor": "node decor.mjs",
     "audio": "node audio.mjs",
     "visual": "node visual.mjs",
     "tour": "node tour.mjs"

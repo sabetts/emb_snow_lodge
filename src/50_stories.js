@@ -158,15 +158,6 @@ const SIGN_DRAW = {
     ctx.shadowColor = '#39e6ff'; ctx.shadowBlur = 16; ctx.font = '700 40px "Trebuchet MS", sans-serif'; ctx.fillStyle = '#b6f4ff';
     spaced(ctx, 'FLY THE NIGHT', w / 2, h * 0.82, 10, 'center');
   },
-  stories(c, w, h) {
-    const ctx = c.getContext('2d');
-    plankBg(ctx, w, h, '#16211d', '#0a100e');
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.font = 'italic 700 46px Georgia, "Times New Roman", serif'; ctx.fillStyle = '#f1e7d3'; ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 2;
-    ctx.fillText('war stories told here', w / 2, h * 0.44);
-    ctx.strokeStyle = 'rgba(241,231,211,0.6)'; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(w * 0.22, h * 0.76); ctx.quadraticCurveTo(w * 0.5, h * 0.67, w * 0.78, h * 0.76); ctx.stroke();
-  },
   coffee(c, w, h) {
     const ctx = c.getContext('2d');
     ctx.fillStyle = '#e8dcc3'; rr(ctx, 6, 6, w - 12, h - 12, 22); ctx.fill();
@@ -182,7 +173,7 @@ const SIGN_DRAW = {
   },
 };
 function makeSignCanvas(id) {
-  const sizes = { lodge: [1024, 288], wood: [640, 208], bikes: [768, 176], raveOut: [1024, 240], raveIn: [768, 192], stories: [560, 152], coffee: [512, 176], vrHelp: [1024, 560] };
+  const sizes = { lodge: [1024, 288], wood: [640, 208], bikes: [768, 176], raveOut: [1024, 240], raveIn: [768, 192], coffee: [512, 176], vrHelp: [1024, 560], desktopHelp: [1024, 560], trophy: [512, 88] };
   const [w, h] = sizes[id] || [512, 160];
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   if (SIGN_DRAW[id]) SIGN_DRAW[id](c, w, h);
@@ -209,8 +200,25 @@ function makeSpeechCanvas(name, text) {
   return c;
 }
 
+SIGN_DRAW.trophy = function(c, w, h) {
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#b98a3d'; rr(ctx, 4, 4, w - 8, h - 8, 12); ctx.fill();
+  ctx.strokeStyle = '#6b4a1c'; ctx.lineWidth = 5; rr(ctx, 7, 7, w - 14, h - 14, 10); ctx.stroke();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = 'italic 700 30px Georgia, "Times New Roman", serif';
+  ctx.fillStyle = '#2b1b09';
+  ctx.fillText('war stories told here', w / 2, h / 2 + 1);
+};
+
 // ---------- mode-specific help ----------
-const HELP_DESKTOP = 'WASD move · double-tap W run · MOUSE look · HOLD RIGHT-CLICK/E grab · LEFT-CLICK activate/tip · Q left hand · SPACE raise to sip · WHEEL push/pull';
+const HELP_DESKTOP_ROWS = [
+  ['MOVE / LOOK', 'WASD or arrows · mouse'],
+  ['RUN', 'double-tap W or hold Shift'],
+  ['GRAB / CARRY', 'hold right-click, E or F · Q left hand'],
+  ['USE / TIP', 'left-click'],
+  ['RAISE TO SIP', 'Space · mouse wheel pushes/pulls'],
+];
+const HELP_DESKTOP = HELP_DESKTOP_ROWS.map(r => r[0] + ' ' + r[1]).join(' / ');
 const HELP_XR_ROWS = [
   ['TRIGGER', 'activate · tip kettle · aim laser · press again off-target to hide it'],
   ['SQUEEZE', 'hand-grab near · laser on: aimed tether-grab · release drops'],
@@ -243,5 +251,30 @@ SIGN_DRAW.vrHelp = function(c, w, h) {
     ctx.font = 'italic 600 27px Georgia, "Times New Roman", serif'; ctx.fillStyle = '#f6ecd9';
     for (let i = 0; i < lines.length; i++) ctx.fillText(lines[i], 310, y + 3 + i * 33);
     y += Math.max(64, 30 + lines.length * 33);
+  }
+};
+SIGN_DRAW.desktopHelp = function(c, w, h) {
+  const ctx = c.getContext('2d');
+  plankBg(ctx, w, h, '#33231a', '#170e09');
+  ctx.fillStyle = 'rgba(8,7,6,0.62)'; rr(ctx, 26, 26, w - 52, h - 52, 14); ctx.fill();
+  ctx.strokeStyle = '#b9873c'; ctx.lineWidth = 5; rr(ctx, 26, 26, w - 52, h - 52, 14); ctx.stroke();
+  for (const [rx, ry] of [[42, 42], [w - 42, 42], [42, h - 42], [w - 42, h - 42]]) {
+    ctx.beginPath(); ctx.arc(rx, ry, 7, 0, TAU); ctx.fillStyle = '#d2a04a'; ctx.fill();
+  }
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.shadowColor = 'rgba(255,190,90,0.55)'; ctx.shadowBlur = 10;
+  ctx.font = '700 40px "Trebuchet MS", "Segoe UI", sans-serif'; ctx.fillStyle = '#ffd98a';
+  spaced(ctx, 'DESKTOP CONTROLS', 56, 72, 6, 'left');
+  ctx.shadowBlur = 0; ctx.strokeStyle = 'rgba(185,135,60,0.6)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(56, 108); ctx.lineTo(w - 56, 108); ctx.stroke();
+  let y = 156;
+  for (const [label, desc] of HELP_DESKTOP_ROWS) {
+    ctx.font = 'italic 600 27px Georgia, "Times New Roman", serif';
+    const lines = wrapText(ctx, desc, w - 320 - 60);
+    ctx.font = '700 24px "Trebuchet MS", "Segoe UI", sans-serif'; ctx.fillStyle = '#9fe8ff';
+    ctx.fillText(label, 56, y + 3);
+    ctx.font = 'italic 600 27px Georgia, "Times New Roman", serif'; ctx.fillStyle = '#f6ecd9';
+    for (let i = 0; i < lines.length; i++) ctx.fillText(lines[i], 320, y + 3 + i * 33);
+    y += Math.max(62, 30 + lines.length * 33);
   }
 };

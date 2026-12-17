@@ -438,7 +438,7 @@ function buildWorld(renderer) {
   };
   teller('Moth', -3.9, -2.7, -1.18, 'sit', { top: [0.55, 0.30, 0.12], bottom: [0.10, 0.11, 0.14], hatType: 'cap', hat: [0.12, 0.2, 0.16], skin: [0.66, 0.46, 0.34], beard: [0.25, 0.16, 0.1], longSleeve: true });
   teller('Rusty', -1.0, -0.5, -0.245, 'sit', { top: [0.36, 0.12, 0.32], bottom: [0.14, 0.13, 0.12], hatType: 'beanie', hat: [0.85, 0.45, 0.12], skin: [0.78, 0.60, 0.48], shoe: [0.35, 0.3, 0.22] });
-  teller('Pannier', -2.7, 1.25, -0.42, 'stand', { top: [0.12, 0.38, 0.30], bottom: [0.09, 0.09, 0.11], hatType: 'cap', hat: [0.85, 0.74, 0.2], beard: [0.5, 0.42, 0.34], bottle: [0.4, 0.2, 0.08], skin: [0.7, 0.5, 0.38] });
+  teller('Pannier', -5.50, 3.85, -PI / 2, 'stand', { top: [0.12, 0.38, 0.30], bottom: [0.09, 0.09, 0.11], hatType: 'cap', hat: [0.85, 0.74, 0.2], beard: [0.5, 0.42, 0.34], bottle: [0.4, 0.2, 0.08], skin: [0.7, 0.5, 0.38], wallLean: 0.20 });
   teller('Soak', -11.2, 15, -PI / 2, 'soak', { top: [0.62, 0.28, 0.1], bottom: [0.1, 0.1, 0.1], hatType: 'towel', skin: [0.8, 0.62, 0.5], longSleeve: false });
   teller('Mud', -13.6, 12.25, -0.7, 'fix', { top: [0.5, 0.16, 0.12], bottom: [0.12, 0.14, 0.2], hatType: 'helmet', hat: [0.9, 0.86, 0.75], hat2: [0.15, 0.15, 0.18], skin: [0.55, 0.38, 0.28] });
   teller('Bassline', L.fuselage.x, 34.55, 0, 'dj', { top: [0.92, 0.25, 0.65], bottom: [0.07, 0.07, 0.1], hatType: 'shades', skin: [0.45, 0.3, 0.24], longSleeve: true, yOffset: 0.98 });
@@ -446,9 +446,10 @@ function buildWorld(renderer) {
 
   // signs
   World.signs.push({ id: 'lodge', pos: [0, 3.06, 7.57], yaw: 0, w: 3.95, h: 1.11 });
-  World.signs.push({ id: 'stories', pos: [-3.95, 2.05, 4.9], yaw: PI, w: 1.85, h: 0.5 });
+  World.signs.push({ id: 'trophy', pos: [-3.95, 1.48, 4.855], yaw: PI, w: 0.68, h: 0.68 * 88 / 512 });
   World.signs.push({ id: 'coffee', pos: [5.86, 2.55, -2.5], yaw: -PI / 2, w: 1.25, h: 0.46 });
   World.signs.push({ id: 'vrHelp', pos: [5.93, 2.5, 1.75], yaw: -PI / 2, w: 2.6, h: 2.6 * 560 / 1024, xrOnly: true });
+  World.signs.push({ id: 'desktopHelp', pos: [-5.93, 2.76, 0.4], yaw: PI / 2, w: 2.3, h: 2.3 * 560 / 1024, desktopOnly: true });
 
   return {
     world: renderer.createMesh(g.data()),

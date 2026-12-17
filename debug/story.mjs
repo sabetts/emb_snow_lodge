@@ -45,7 +45,7 @@ const maxDiff = (a, b) => { let m = 0; for (let i = 0; i < a.length; i++) m = Ma
 const views = [
   { name: 'Moth', look: [-2.42, -3.31, -3.9, 1.28, -2.7] },
   { name: 'Rusty', look: [-0.61, -2.05, -1.0, 1.28, -0.5] },
-  { name: 'Pannier', look: [-3.05, -0.6, -2.7, 1.45, 1.25] },
+  { name: 'Pannier', look: [-3.90, 3.85, -5.50, 1.45, 3.85] },
   { name: 'Soak', look: [-9.20, 15.0, -11.2, 1.28, 15.0] },
   { name: 'Mud', look: [-12.3, 11.9, -13.6, 1.65, 12.25] },
   { name: 'Bassline', look: [15.0, 32.55, 15.0, 2.60, 34.55] },
