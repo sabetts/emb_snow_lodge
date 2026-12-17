@@ -200,14 +200,15 @@ function makeSpeechCanvas(name, text) {
   return c;
 }
 
+const TROPHY_CAPTION = 'Ruminantia Bicycalis';
 SIGN_DRAW.trophy = function(c, w, h) {
   const ctx = c.getContext('2d');
   ctx.fillStyle = '#b98a3d'; rr(ctx, 4, 4, w - 8, h - 8, 12); ctx.fill();
   ctx.strokeStyle = '#6b4a1c'; ctx.lineWidth = 5; rr(ctx, 7, 7, w - 14, h - 14, 10); ctx.stroke();
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.font = 'italic 700 30px Georgia, "Times New Roman", serif';
+  ctx.font = 'italic 700 27px Georgia, "Times New Roman", serif';
   ctx.fillStyle = '#2b1b09';
-  ctx.fillText('war stories told here', w / 2, h / 2 + 1);
+  ctx.fillText(TROPHY_CAPTION, w / 2, h / 2 + 1);
 };
 
 // ---------- mode-specific help ----------

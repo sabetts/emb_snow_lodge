@@ -22,7 +22,7 @@ const decor = await ev(() => {
     vr: { tex: !!sign('vrHelp').tex, xrOnly: !!sign('vrHelp').xrOnly },
     desk: { tex: !!sign('desktopHelp').tex, desktopOnly: !!sign('desktopHelp').desktopOnly, pos: sign('desktopHelp').pos.map(v => +v.toFixed(2)) },
     oldStories: !!sign('stories'),
-    trophy: World.handlebarTrophy, caption: !!sign('trophy') && !!sign('trophy').tex,
+    trophy: World.handlebarTrophy, caption: !!sign('trophy') && !!sign('trophy').tex, captionText: TROPHY_CAPTION,
     pannier: { pos: p.pos.map(v => +v.toFixed(2)), lean: +up[0].toFixed(3) },
     cast: { women: World.tellers.filter(t => t.woman).map(t => t.name), total: World.tellers.length },
     sleeper: World.iglooSleeper,
@@ -31,7 +31,7 @@ const decor = await ev(() => {
 });
 log('lodge decor', decor);
 check('floating hint removed and desktop plaque present', decor.noHint && decor.desk.tex && decor.desk.desktopOnly && decor.vr.xrOnly, decor);
-check('stories sign replaced by mounted handlebar trophy', !decor.oldStories && decor.trophy && decor.trophy.type === 'drop-handlebars' && decor.trophy.bars === 2 && decor.caption, { oldStories: decor.oldStories, trophy: decor.trophy, caption: decor.caption });
+check('stories sign replaced by mounted handlebar trophy', !decor.oldStories && decor.trophy && decor.trophy.type === 'drop-handlebars' && decor.trophy.bars === 2 && decor.caption && decor.captionText === 'Ruminantia Bicycalis', { oldStories: decor.oldStories, trophy: decor.trophy, caption: decor.caption });
 check('lodge standing teller leans against west wall', Math.abs(decor.pannier.pos[0] + 5.50) < 0.05 && Math.abs(decor.pannier.pos[2] - 3.85) < 0.05 && decor.pannier.lean < -0.15, decor.pannier);
 check('three women storytellers and matching copy', decor.cast.women.length >= 3 && decor.cast.women.includes('Moth') && decor.cast.women.includes('Rusty') && decor.cast.women.includes('Soak') && decor.cleanCopy, { cast: decor.cast, cleanCopy: decor.cleanCopy });
 check('sleeper lying down in the igloo', decor.sleeper && decor.sleeper.name === 'Wren' && Math.abs(decor.sleeper.pos[0] + 12.32) < 0.05 && Math.abs(decor.sleeper.pos[2] - 27.1) < 0.05, decor.sleeper);
