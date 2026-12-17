@@ -3,7 +3,7 @@ const STORIES = {
   Moth: [
     "Messenger bag, no brakes, downtown at rush hour. A cab door opened in front of me — I skidded sideways down an entire block. Left a curved black line on the asphalt. Still proud of that line.",
     "Fixed gear in the city is just a conversation with momentum. You don't argue. You negotiate through the pedals.",
-    "Six winters riding downtown, studded tires, minus twenty. My beard froze to my balaclava and I still beat the subway home.",
+    "Six winters riding downtown, studded tires, minus twenty. My braid froze to my balaclava and I still beat the subway home.",
     "Rode the plains on a steel tourer with three speeds. Three! The wind pushed me sideways for two days and I sang to stay upright.",
     "Dooring, potholes, bus mirrors, tourists stepping off curbs staring at their phones — the city's a pinball machine and you're the ball. You learn to read the flippers before they move.",
     "First time on a fixie I tried to coast. It didn't appreciate that. Went over the bars at a red light in front of a whole cafe.",
@@ -13,7 +13,7 @@ const STORIES = {
   ],
   Rusty: [
     "Pamir Highway, four thousand six hundred meters up. Hail sideways, then sun so bright the road looked like a mirror. A truck passed and the driver threw me an apple. Best apple of my life.",
-    "Toured the Andes with a beard and a radiator. The beard iced at dawn, thawed at lunch, and I drank the meltwater in my coffee.",
+    "Toured the Andes with a hand-knitted scarf and a radiator. The scarf iced at dawn, thawed at lunch, and I drank the meltwater in my coffee.",
     "A tram track ate my front wheel in the rain once. Front wheel went one way, I went the other, and my fixie kept going and folded the wheel into a taco.",
     "Rode a coastal highway for nine days of rain that never stopped. Good fenders. That's the whole story. Good fenders.",
     "Winter bikepacking: your bottle freezes at hour two, the stove barely lights, and still you get to sit on a frozen lake eating noodles, and you think, this is the best restaurant in the world.",

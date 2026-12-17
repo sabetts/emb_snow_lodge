@@ -256,6 +256,25 @@ function buildCyclistParts(x, z, yaw, pose, o) {
   const head = new Geo();
   head.translate(-neck[0], -neck[1], -neck[2]);
   head.push(); head.translate(0, headY, headZ); head.sphere(0.115, 9, 6, skin); head.pop();
+  if (o.hair) {
+    const hairC = o.hair, hairD = sh(hairC, 0.72);
+    head.push(); head.translate(0, headY + 0.012, headZ + 0.018); head.scale(1.03, 0.96, 1.0); head.sphere(0.119, 9, 5, hairC); head.pop();
+    if (o.hairStyle === 'ponytail') {
+      head.push(); head.translate(0, headY - 0.005, headZ + 0.125); head.sphere(0.052, 7, 4, hairD); head.pop();
+      head.push(); head.translate(0, headY - 0.02, headZ + 0.145); head.rotX(PI / 2); head.torus(0.036, 0.012, 8, 4, [0.12, 0.1, 0.09]); head.pop();
+      head.tube([0, headY - 0.02, headZ + 0.14], [0.01, headY - 0.12, headZ + 0.20], 0.045, hairC, 7, 0.04, false);
+      head.tube([0.01, headY - 0.12, headZ + 0.20], [0.02, headY - 0.24, headZ + 0.185], 0.04, hairC, 7, 0.028, true);
+    } else if (o.hairStyle === 'braid') {
+      const segs = [[0, headY - 0.01, headZ + 0.125, 0.052], [0.012, headY - 0.085, headZ + 0.155, 0.047], [-0.004, headY - 0.155, headZ + 0.17, 0.043], [0.014, headY - 0.225, headZ + 0.165, 0.038], [0, headY - 0.29, headZ + 0.15, 0.033], [0.01, headY - 0.345, headZ + 0.135, 0.028]];
+      for (let i = 0; i < segs.length; i++) { const q = segs[i]; head.push(); head.translate(q[0], q[1], q[2]); head.sphere(q[3], 7, 4, i % 2 ? hairD : hairC); head.pop(); }
+      head.push(); head.translate(0.01, headY - 0.375, headZ + 0.13); head.rotX(PI / 2); head.torus(0.026, 0.010, 8, 4, [0.14, 0.12, 0.1]); head.pop();
+    } else if (o.hairStyle === 'wetbun') {
+      head.push(); head.translate(0, headY - 0.02, headZ + 0.125); head.sphere(0.055, 8, 5, hairD); head.pop();
+      head.tube([-0.07, headY - 0.04, headZ + 0.09], [-0.09, headY - 0.18, headZ + 0.12], 0.026, hairD, 6, 0.014, true);
+      head.tube([0.06, headY - 0.02, headZ + 0.09], [0.08, headY - 0.15, headZ + 0.13], 0.024, hairD, 6, 0.012, true);
+      head.push(); head.translate(0, headY - 0.075, headZ + 0.03); head.rotZ(0.15); head.sphere(0.08, 8, 4, hairC); head.pop();
+    }
+  }
   if (o.beard) { head.push(); head.translate(0, headY - 0.075, headZ - 0.075); head.scale(1.0, 0.85, 0.75); head.sphere(0.085, 7, 5, o.beard); head.pop(); }
   if (o.hatType === 'cap') {
     head.push(); head.translate(0, headY + 0.06, headZ); head.scale(1.06, 0.6, 1.06); head.sphere(0.115, 8, 4, hat); head.pop();

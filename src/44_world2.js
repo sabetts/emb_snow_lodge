@@ -196,6 +196,43 @@ function buildPlaza(g, glow) {
 }
 
 // ---------- igloo ----------
+function addIglooSleeper(g, cx, cz) {
+  const skin = [0.76, 0.58, 0.45], hair = [0.42, 0.22, 0.10], hairD = [0.30, 0.14, 0.06];
+  const flannel = [0.48, 0.16, 0.12], flannel2 = [0.68, 0.34, 0.22], bag = [0.16, 0.30, 0.38], bagTop = [0.22, 0.38, 0.46], bagDark = [0.10, 0.20, 0.27];
+  const pillow = [0.80, 0.76, 0.66], pillowTop = [0.88, 0.84, 0.75], mat = [0.24, 0.15, 0.10];
+  g.push();
+  // rolled mat on the fur rug
+  g.push(); g.translate(cx, 0.14, cz + 0.08); g.box(0.84, 0.035, 1.92, mat, { top: [0.32, 0.2, 0.13] }); g.pop();
+  // quilted sleeping bag with rounded foot end
+  g.push(); g.translate(cx, 0.225, cz + 0.37); g.box(0.64, 0.17, 1.44, bag, { top: bagTop }); g.pop();
+  g.ellipsoid(cx, 0.23, cz + 1.08, 0.32, 0.105, 0.14, 9, 5, bagTop);
+  for (let i = 0; i < 5; i++) { g.push(); g.translate(cx, 0.314, cz - 0.18 + i * 0.29); g.box(0.60, 0.008, 0.022, bagDark); g.pop(); }
+  g.tube([cx + 0.325, 0.27, cz - 0.28], [cx + 0.325, 0.27, cz + 0.95], 0.010, [0.56, 0.58, 0.6], 5);
+  // plaid pillow and folded flannel blanket edge
+  g.push(); g.translate(cx, 0.185, cz - 0.57); g.box(0.48, 0.12, 0.36, pillow, { top: pillowTop }); g.pop();
+  g.push(); g.translate(cx, 0.29, cz - 0.15); g.rotX(-0.12); g.box(0.68, 0.13, 0.24, flannel2, { top: [0.78, 0.44, 0.28] }); g.pop();
+  // sleeping woman's face-up head, closed eyes, nose, mouth
+  g.ellipsoid(cx, 0.355, cz - 0.51, 0.112, 0.097, 0.118, 10, 6, skin);
+  g.ellipsoid(cx, 0.345, cz - 0.575, 0.122, 0.105, 0.092, 10, 5, hair);
+  const br = [[cx + 0.095, 0.345, cz - 0.575, 0.044], [cx + 0.118, 0.33, cz - 0.50, 0.039], [cx + 0.13, 0.315, cz - 0.43, 0.034], [cx + 0.142, 0.30, cz - 0.36, 0.030], [cx + 0.15, 0.285, cz - 0.295, 0.026]];
+  for (let i = 0; i < br.length; i++) { const q = br[i]; g.push(); g.translate(q[0], q[1], q[2]); g.sphere(q[3], 7, 4, i % 2 ? hairD : hair); g.pop(); }
+  g.push(); g.translate(cx + 0.153, 0.276, cz - 0.266); g.rotX(PI / 2); g.torus(0.022, 0.009, 8, 4, [0.14, 0.12, 0.1]); g.pop();
+  for (const s of [-1, 1]) { g.push(); g.translate(cx + s * 0.044, 0.442, cz - 0.50); g.box(0.028, 0.008, 0.010, [0.12, 0.08, 0.06]); g.pop(); }
+  g.ellipsoid(cx, 0.447, cz - 0.475, 0.018, 0.022, 0.02, 6, 4, skin);
+  g.push(); g.translate(cx, 0.432, cz - 0.447); g.box(0.050, 0.009, 0.010, [0.28, 0.12, 0.10]); g.pop();
+  // flannel shoulders and arms folded on top of the bag
+  g.ellipsoid(cx, 0.30, cz - 0.18, 0.22, 0.105, 0.16, 8, 5, flannel);
+  for (const s of [-1, 1]) {
+    const sh = [cx + s * 0.185, 0.30, cz - 0.18], el = [cx + s * 0.245, 0.315, cz + 0.01], hd = [cx + s * 0.075, 0.35, cz + 0.075];
+    g.tube(sh, el, 0.058, flannel, 7, 0.050, false); g.tube(el, hd, 0.048, flannel2, 7, 0.042, false);
+    g.push(); g.translate(hd[0], hd[1], hd[2]); g.sphere(0.045, 7, 4, skin); g.pop();
+  }
+  // feet bumps under the bag and a folded jacket beside the mat
+  g.ellipsoid(cx - 0.17, 0.235, cz + 1.04, 0.16, 0.085, 0.12, 7, 4, bag);
+  g.ellipsoid(cx + 0.17, 0.235, cz + 1.04, 0.16, 0.085, 0.12, 7, 4, bag);
+  g.push(); g.translate(cx + 0.52, 0.14, cz - 0.32); g.rotY(0.4); g.box(0.28, 0.16, 0.34, [0.20, 0.28, 0.22], { top: [0.28, 0.38, 0.30] }); g.pop();
+  g.pop();
+}
 function buildIgloo(g, glow, dWarm) {
   const [ix, , iz] = L.igloo;
   const seg = 20;
@@ -220,6 +257,8 @@ function buildIgloo(g, glow, dWarm) {
   // interior: fur rugs
   g.push(); g.translate(-0.3, 0.075, 0.1); g.box(2.2, 0.05, 1.8, [0.34, 0.22, 0.14]); g.pop();
   g.push(); g.translate(-0.3, 0.1, 0.1); g.rotY(0.2); g.box(1.6, 0.04, 1.2, [0.55, 0.45, 0.34]); g.pop();
+  // someone asleep on the rug
+  addIglooSleeper(g, -0.32, 0.10);
   // ice shelves around the back with candles
   const shelf = (lx, lz, w, ry) => { g.push(); g.translate(lx, 0.3, lz); g.rotY(ry); g.box(w, 0.6, 0.8, [0.52, 0.62, 0.84], { top: [0.74, 0.84, 0.96] }); g.pop(); };
   shelf(-2.3, 0.0, 1.2, 0.0); shelf(-1.75, 1.65, 1.1, 0.75); shelf(-1.75, -1.65, 1.1, -0.75); shelf(0.6, 2.35, 1.1, 1.35); shelf(0.6, -2.35, 1.1, -1.35);
@@ -230,6 +269,7 @@ function buildIgloo(g, glow, dWarm) {
   colRing(ix, iz, 4.2, 0.7, { x0: ix + 2.1, x1: ix + 7, z0: iz - 0.82, z1: iz + 0.82 });
   colBox(ix + 3.5, ix + 5.6, iz - 1.22, iz - 0.82); colBox(ix + 3.5, ix + 5.6, iz + 0.82, iz + 1.22);
   colBox(ix - 2.9, ix - 1.7, iz - 0.6, iz + 0.6);
+  World.iglooSleeper = { name: 'Wren', pos: [ix - 0.32, 0.15, iz + 0.10], sleeping: true };
 }
 
 // ---------- rave fuselage ----------
@@ -433,13 +473,13 @@ function buildWorld(renderer) {
       const geo = rig.geo[k];
       parts[k] = geo.pos.length ? renderer.createMesh(geo.data()) : null;
     }
-    World.tellers.push({ name, head: [x, 1.6, z], pos: [x, 0, z], yaw, pose, rig, parts });
+    World.tellers.push({ name, head: [x, 1.6, z], pos: [x, 0, z], yaw, pose, rig, parts, woman: !!o.woman });
     if (pose !== 'sit' && pose !== 'soak') colCircle(x, z, 0.42);
   };
-  teller('Moth', -3.9, -2.7, -1.18, 'sit', { top: [0.55, 0.30, 0.12], bottom: [0.10, 0.11, 0.14], hatType: 'cap', hat: [0.12, 0.2, 0.16], skin: [0.66, 0.46, 0.34], beard: [0.25, 0.16, 0.1], longSleeve: true });
-  teller('Rusty', -1.0, -0.5, -0.245, 'sit', { top: [0.36, 0.12, 0.32], bottom: [0.14, 0.13, 0.12], hatType: 'beanie', hat: [0.85, 0.45, 0.12], skin: [0.78, 0.60, 0.48], shoe: [0.35, 0.3, 0.22] });
+  teller('Moth', -3.9, -2.7, -1.18, 'sit', { top: [0.55, 0.30, 0.12], bottom: [0.10, 0.11, 0.14], hatType: 'cap', hat: [0.12, 0.2, 0.16], skin: [0.66, 0.46, 0.34], hair: [0.26, 0.14, 0.08], hairStyle: 'ponytail', longSleeve: true, woman: true });
+  teller('Rusty', -1.0, -0.5, -0.245, 'sit', { top: [0.36, 0.12, 0.32], bottom: [0.14, 0.13, 0.12], hatType: 'beanie', hat: [0.85, 0.45, 0.12], skin: [0.78, 0.60, 0.48], shoe: [0.35, 0.3, 0.22], hair: [0.48, 0.21, 0.09], hairStyle: 'braid', woman: true });
   teller('Pannier', -5.50, 3.85, -PI / 2, 'stand', { top: [0.12, 0.38, 0.30], bottom: [0.09, 0.09, 0.11], hatType: 'cap', hat: [0.85, 0.74, 0.2], beard: [0.5, 0.42, 0.34], bottle: [0.4, 0.2, 0.08], skin: [0.7, 0.5, 0.38], wallLean: 0.20 });
-  teller('Soak', -11.2, 15, -PI / 2, 'soak', { top: [0.62, 0.28, 0.1], bottom: [0.1, 0.1, 0.1], hatType: 'towel', skin: [0.8, 0.62, 0.5], longSleeve: false });
+  teller('Soak', -11.2, 15, -PI / 2, 'soak', { top: [0.62, 0.28, 0.1], bottom: [0.1, 0.1, 0.1], hatType: 'towel', skin: [0.8, 0.62, 0.5], longSleeve: false, hair: [0.22, 0.13, 0.09], hairStyle: 'wetbun', woman: true });
   teller('Mud', -13.6, 12.25, -0.7, 'fix', { top: [0.5, 0.16, 0.12], bottom: [0.12, 0.14, 0.2], hatType: 'helmet', hat: [0.9, 0.86, 0.75], hat2: [0.15, 0.15, 0.18], skin: [0.55, 0.38, 0.28] });
   teller('Bassline', L.fuselage.x, 34.55, 0, 'dj', { top: [0.92, 0.25, 0.65], bottom: [0.07, 0.07, 0.1], hatType: 'shades', skin: [0.45, 0.3, 0.24], longSleeve: true, yOffset: 0.98 });
   const dj = World.tellers[5]; dj.pos[1] = 0.98;
