@@ -247,6 +247,31 @@ log('avatar heights', heightOut);
 check('VR eye calibrates to standing teller height', Math.abs(heightOut.eyeStand - 1.68) < 0.005 && Math.abs(heightOut.yOff - 0.08) < 0.005, heightOut);
 check('VR head/hand Y tracking is 1:1 (not scaled)', Math.abs(heightOut.eyeDelta - 0.2) < 0.005 && Math.abs(heightOut.handDelta - 0.2) < 0.005, heightOut);
 check('desktop eye height unchanged', Math.abs(heightOut.desktopEye - 1.66) < 0.01, heightOut);
+// 8c. movement frame: hands/rays/head and filter origin all translate with the rig (no one-frame lag/snap)
+const lagOut = await ev(() => {
+  const { App, Game } = window.__emb;
+  const saved = { pos: App.rig.pos.slice(), yaw: App.rig.yaw, yOff: App.xr.yOff, cal: App.xr.eyeCalibrated };
+  App.xr.yOff = 0; App.xr.eyeCalibrated = true;
+  resetWorld(); X.use('right'); X.btn(0, false); X.btn(1, false); X.stick(0, 0); X.shot(20);
+  App.rig.pos = [-22, 0, 24]; App.rig.yaw = 0; App.rig.pitch = 0;
+  App.hands[1].flt = null;
+  X.aim([-22, 1.3, 22], [-22, 1.3, 20]); X.shot(3);
+  const h = App.hands[1];
+  const before = { head: Game.viewCtx.headPos.slice(), ray: h.rayO.slice(), pos: h.pos.slice(), mat: Array.from(h.mat), flt: h.flt ? h.flt.o.slice() : null };
+  X.stick(0, -1); X.shot(1); X.stick(0, 0);
+  const after = { head: Game.viewCtx.headPos.slice(), ray: h.rayO.slice(), pos: h.pos.slice(), mat: Array.from(h.mat), flt: h.flt ? h.flt.o.slice() : null, rig: App.rig.pos.slice() };
+  const dz = after.rig[2] - 24;
+  const out = {
+    dz: +dz.toFixed(5), head: +(after.head[2] - before.head[2]).toFixed(5), ray: +(after.ray[2] - before.ray[2]).toFixed(5),
+    pos: +(after.pos[2] - before.pos[2]).toFixed(5), mat: +(after.mat[14] - before.mat[14]).toFixed(5),
+    flt: after.flt && before.flt ? +(after.flt[2] - before.flt[2]).toFixed(5) : null,
+  };
+  App.rig.pos = saved.pos; App.rig.yaw = saved.yaw; App.xr.yOff = saved.yOff; App.xr.eyeCalibrated = saved.cal;
+  X.stick(0, 0); resetWorld();
+  return out;
+});
+log('movement hand/ray sync', lagOut);
+check('movement translates hands/rays/head/filter together', Math.abs(lagOut.ray - lagOut.dz) < 1e-4 && Math.abs(lagOut.pos - lagOut.dz) < 1e-4 && Math.abs(lagOut.mat - lagOut.dz) < 1e-4 && Math.abs(lagOut.head - lagOut.dz) < 1e-4 && Math.abs(lagOut.flt - lagOut.dz) < 1e-4, lagOut);
 // 9. visible hand avatars for both tracked controllers / hands
 await ev(() => { resetWorld(); App.rig.pos = [4.6, 0, -2.6]; App.rig.yaw = 0; App.xr.active = true; X.use('both'); X.aim([4.2, 1.3, -3.4], [4.6, 1.14, -4.5]); X.aimL([5.0, 1.3, -3.4], [5.0, 1.14, -4.5]); X.shot(3); });
 const handOut = await ev(() => {
@@ -320,6 +345,50 @@ await ev(() => {
   const i = Game.objs.indexOf(window.__probe); if (i >= 0) Game.objs.splice(i, 1);
   window.__probe = null;
 });
+// 9c. left hand-held (hand mode) still lets left stick walk forward; no snap-turn while holding
+await ev(() => {
+  const { App, Game, M4 } = window.__emb;
+  resetWorld(); X.use('both'); App.xr.yOff = 0; App.xr.eyeCalibrated = true;
+  App.rig.pos = [-22, 0, 24]; App.rig.yaw = 0; App.rig.pitch = 0;
+  X.btn(0, false); X.btn(1, false); X.stick(0, 0); X.shot(20);
+  const padL = X.padL;
+  for (let i = 0; i < 2; i++) { padL.buttons[i].pressed = false; padL.buttons[i].value = 0; padL.axes[2] = 0; padL.axes[3] = 0; }
+  const fake = { kind: 'probe2', enabled: true, active: true, held: null, pos: [-22, 1.3, 23.25], pickOff: [0, 0, 0], pickR: 0.25, c: [-22, 1.3, 23.25], draggable: true, mesh: Game.logMesh, model: M4.translation(-22, 1.3, 23.25), yaw: 0, off: [0, 0, 0], lift: 0 };
+  window.__probe2 = fake; Game.objs.push(fake);
+  X.aimL([-22, 1.3, 23.5], [-22, 1.3, 23.25]);
+  X.aim([-22, 1.3, 22], [-22, 1.3, 20]);
+  X.shot(3);
+  padL.buttons[1].pressed = true; padL.buttons[1].value = 1; X.shot(2);
+});
+const handLeft = await ev(() => ({ held: App.hands[0].held && App.hands[0].held.kind, mode: App.hands[0].heldMode }));
+log('left hand-held grab', handLeft);
+check('left hand hand-grabs probe', handLeft.held === 'probe2' && handLeft.mode === 'hand', handLeft);
+const preL = await ev(() => ({ z: +App.rig.pos[2].toFixed(3), yaw: +App.rig.yaw.toFixed(3) }));
+await ev(() => { X.padL.axes[3] = -0.9; X.shot(12); X.padL.axes[3] = 0; X.shot(2); });
+const postLr = await ev(() => ({ z: +App.rig.pos[2].toFixed(3), yaw: +App.rig.yaw.toFixed(3) }));
+log('left stick walk while left hand holds', { preL, postLr });
+check('left stick still walks forward while left hand holds', preL.z - postLr.z > 0.5 && Math.abs(postLr.yaw - preL.yaw) < 1e-6, { dz: +(postLr.z - preL.z).toFixed(3), dyaw: +(postLr.yaw - preL.yaw).toFixed(3) });
+await ev(() => {
+  const padL = X.padL;
+  padL.buttons[1].pressed = false; padL.buttons[1].value = 0; X.shot(2);
+  X.use('right'); X.stick(0, 0); X.shot(20);
+  const i = Game.objs.indexOf(window.__probe2); if (i >= 0) Game.objs.splice(i, 1);
+  window.__probe2 = null; resetWorld();
+});
+// 9d. head-on collision slides around a circular obstacle instead of dead-stopping
+const slideOut = await ev(() => {
+  const { App, World } = window.__emb;
+  resetWorld(); App.xr.yOff = 0; App.xr.eyeCalibrated = true;
+  App.rig.pos = [-22, 0, 24]; App.rig.yaw = 0; App.rig.pitch = 0;
+  World.colliders.push({ t: 'c', x: -22, z: 22, r: 0.62 });
+  X.use('right'); X.stick(0, 0); X.shot(2);
+  X.stick(0, -1); X.shot(90); X.stick(0, 0); X.shot(2);
+  const p = App.rig.pos.slice();
+  World.colliders.pop(); resetWorld();
+  return { x: +p[0].toFixed(3), z: +p[2].toFixed(3), moved: +Math.hypot(p[0] + 22, p[2] - 24).toFixed(3) };
+});
+log('XR slide around circle', slideOut);
+check('XR forward walk slides around circular obstacle', slideOut.z < 21.6 && slideOut.moved > 2.5, slideOut);
 // 10. mode-specific help: desktop keyboard/mouse only, VR controller-only
 const helpCopy = await ev(() => ({
   desk: HELP_DESKTOP, xr: HELP_XR, dp: DEATH_PROMPT_DESKTOP, xp: DEATH_PROMPT_XR,

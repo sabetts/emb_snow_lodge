@@ -383,6 +383,21 @@ function aimHandMatrix(pos, rayD, upHint, fallbackUp, fallbackRight) {
   const up = V.norm(V.cross(right, rayD));
   return M4.basis(right[0], right[1], right[2], up[0], up[1], up[2], -rayD[0], -rayD[1], -rayD[2], pos[0], pos[1], pos[2]);
 }
+// XR movement substep: try slideMove first, then gently deflect around a blocking circle/box instead of dead-stopping
+function xrMoveStep(p, dx, dz, r) {
+  const ox = p[0], oz = p[2], want = Math.hypot(dx, dz);
+  if (!want) return;
+  slideMove(p, dx, dz, r);
+  const sx = p[0], sz = p[2];
+  if (Math.hypot(sx - ox, sz - oz) >= want * 0.35) return;
+  const base = Math.atan2(dz, dx);
+  for (const ang of [0.35, -0.35, 0.7, -0.7, 1.05, -1.05, 1.4, -1.4, PI / 2, -PI / 2]) {
+    const q = [ox + Math.cos(base + ang) * want, 0, oz + Math.sin(base + ang) * want];
+    clampToWorld(q);
+    if (!collideHits(q[0], q[2], r)) { p[0] = q[0]; p[2] = q[2]; return; }
+  }
+  p[0] = sx; p[2] = sz;
+}
 function stepXR(frame, pose, dt) {
   const xr = App.xr, rig = App.rig, hands = App.hands, alive = Game.death.state === 'alive';
   xrCalibrateEye(xr, pose.transform.matrix);
@@ -497,18 +512,16 @@ function stepXR(frame, pose, dt) {
     h.prevGrab = h.btnSq; h.grabInput = h.prevGrab;
   }
   // movement: left stick walks, right stick snap-turns (single right-handed controller walks with its stick).
-  // while one hand is holding an object, the other hand's stick takes over 4-direction movement instead of turning.
+  // while either hand holds something, the right stick joins movement instead of turning; any free stick walks in 4 directions.
+  const oldRigX = rig.pos[0], oldRigY = rig.pos[1], oldRigZ = rig.pos[2];
   let mx = 0, my = 0, tx = 0;
-  const lh = hands[0], rh = hands[1], lGrab = lh.active && !!lh.held, rGrab = rh.active && !!rh.held;
-  if (lh.active && rh.active && (lGrab !== rGrab)) {
-    const mover = lGrab ? rh : lh;
-    mx = mover.stickX; my = mover.stickY;
-  } else {
-    if (lh.active) { mx = lh.stickX; my = lh.stickY; }
-    if (rh.active) {
-      if (lh.active) tx = rh.stickX;
-      else { mx = rh.stickX; my = rh.stickY; }
-    }
+  const lh = hands[0], rh = hands[1];
+  const holding = (lh.active && !!lh.held) || (rh.active && !!rh.held);
+  if (lh.active) { mx = lh.stickX; my = lh.stickY; }
+  if (rh.active) {
+    if (!lh.active) { mx = rh.stickX; my = rh.stickY; }
+    else if (holding) { mx += rh.stickX; my += rh.stickY; tx = 0; }
+    else tx = rh.stickX;
   }
   const dz = 0.18;
   if (Math.abs(mx) < dz) mx = 0; if (Math.abs(my) < dz) my = 0; if (Math.abs(tx) < 0.6) tx = 0;
@@ -518,9 +531,21 @@ function stepXR(frame, pose, dt) {
     let dx = (fx * -my + rx * mx) * sp, dzm = (fz * -my + rz * mx) * sp;
     const ml = Math.hypot(dx, dzm); if (ml > sp) { dx *= sp / ml; dzm *= sp / ml; }
     const steps = Math.max(1, Math.ceil(Math.hypot(dx, dzm) / 0.16));
-    for (let i = 0; i < steps; i++) slideMove(rig.pos, dx / steps, dzm / steps, 0.28);
+    for (let i = 0; i < steps; i++) xrMoveStep(rig.pos, dx / steps, dzm / steps, 0.28);
   }
   rig.pos[1] = damp(rig.pos[1], floorYAt(rig.pos[0], rig.pos[2]), 10, dt);
+  // hand/ray world transforms were solved before rig movement: translate them with the actual rig delta for this frame
+  const mdx = rig.pos[0] - oldRigX, mdy = rig.pos[1] - oldRigY, mdz = rig.pos[2] - oldRigZ;
+  if (mdx || mdy || mdz) {
+    head[0] += mdx; head[1] += mdy; head[2] += mdz;
+    for (const h of hands) {
+      if (!h.active) continue;
+      h.rayO[0] += mdx; h.rayO[1] += mdy; h.rayO[2] += mdz;
+      h.pos[0] += mdx; h.pos[1] += mdy; h.pos[2] += mdz;
+      h.mat[12] += mdx; h.mat[13] += mdy; h.mat[14] += mdz;
+      if (h.flt) { h.flt.o[0] += mdx; h.flt.o[1] += mdy; h.flt.o[2] += mdz; }
+    }
+  }
   // snap turn about the head (latched: stick must return to centre before the next snap)
   xr.turnCd -= dt;
   if (Math.abs(tx) < 0.3) xr.turnLatch = false;
@@ -549,6 +574,7 @@ function stepXR(frame, pose, dt) {
     }
     xr.turnCd = 0.2;
   }
+  if (alive) for (const h of hands) if (h.active) h.hover = Game.pick(h);
   const ctx = { rigPos: rig.pos, rigYaw: rig.yaw, headPos: head, headFwd, headRight, headUp, time: performance.now() / 1000 };
   Game.viewCtx = ctx;
   Game.update(dt, ctx);
