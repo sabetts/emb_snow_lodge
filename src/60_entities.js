@@ -1382,6 +1382,7 @@ function updateStories(dt, ctx) {
         if (tl.tex) Game.renderer.deleteTexture(tl.tex);
         tl.tex = Game.renderer.makeTexture(cv);
         tl.h = tl.w * cv.height / cv.width;
+        if (Game.sfx && Game.sfx.speak) Game.sfx.speak(tl.name, line, tl.idx, V.dist(tl.head, ctx.headPos));
       } else tl.storyT = (tl.storyT || 0) + dt;
       tl.talk = damp(tl.talk || 0, 1, 8, dt);
       tl.alpha = damp(tl.alpha, 1, 6, dt);
@@ -1441,6 +1442,7 @@ function kill(cause, how) {
   const ctxv = Game.viewCtx;
   D.fwd = ctxv.headFwd.slice(); D.pos = V.add(ctxv.headPos, V.scale(ctxv.headFwd, 1.5));
   D.right = ctxv.headRight.slice(); D.up = ctxv.headUp.slice();
+  if (Game.sfx && Game.sfx.stopSpeech) Game.sfx.stopSpeech();
   Game.sfx.sting(cause);
   Game.shake = 0.6;
   // drop whatever is held and cancel laser / tether state
@@ -1468,6 +1470,7 @@ Game.respawn = function () {
 };
 function resetWorld() {
   const K = Game.kettle, C = Game.cup, F = Game.fire, Y = Game.yeti, Z = Game.zombie, fw = Game.fw;
+  if (Game.sfx && Game.sfx.stopSpeech) Game.sfx.stopSpeech();
   F.fuel = 2;
   K.boil = 0; K.water = 1; K.onStove = false; K.tip = 0; K.pour = 0;
   C.fill = 0; C.underFilter = false; C.sipT = 0; C.sipCd = 0; C.tilt = 0;
