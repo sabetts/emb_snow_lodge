@@ -932,7 +932,7 @@ Game.releaseHands = function (returnHome) {
   for (const h of Game.hands) {
     h.held = null; h.heldMode = null; h.grabBtn = null; h.laserOn = false; h.laserIdle = 0; h.grabDist = 0; h.spin = 0; h.grabYaw = 0;
     h.joyX = 0; h.joyY = 0; h.grabInput = false; h.prevGrab = false; h.btnTrig = false; h.btnSq = false; h.prevTrig = false; h.prevSq = false;
-    h.tip = false; h.prevTip = false; h._stale = false; h.grace = 0; h.flt = null; h.tether = false; h.grabOff = [0, 0, 0];
+    h.tip = false; h.prevTip = false; h._stale = false; h.grace = 0; h.flt = null; h.jointMat = null; h.tether = false; h.grabOff = [0, 0, 0];
     h.viewLock = false; h.viewBasis = null; h.viewP0 = null; h.viewModel = null;
   }
 };

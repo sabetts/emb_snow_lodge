@@ -20,7 +20,12 @@ await ev(() => {
     if (space === srcL.targetRaySpace) return { transform: { matrix: X.tMatL } };
     if (space === srcL.gripSpace) return { transform: { matrix: X.gMatL } };
     return null;
-  } };
+  }   };
+  X.frame.getJointPose = (space) => {
+    if (X.drop) return null;
+    const p = X.jointPts && X.jointPts[space.tag];
+    return p ? { transform: { matrix: M4.translation(p[0], p[1], p[2]) } } : null;
+  };
   X.pose = { transform: { matrix: M4.translation(0, 1.6, 0) } };
   X.rigInv = () => M4.invert(rigMatrix());
   function worldPose(o, t) {
@@ -334,6 +339,62 @@ const handGood = (o) => o.thumbUp > 0.998 && o.backOut > 0.998 && o.palmIn > 0.9
 check('XR controller hands render thumbs up, back of hand outward', handGood(handOrient.controllers.left) && handGood(handOrient.controllers.right) && handOrient.controllers.left.baseBackUp > 0.998 && handOrient.controllers.right.baseBackUp > 0.998 && handOrient.controllers.left.baseFingerAim > 0.998 && handOrient.controllers.right.baseFingerAim > 0.998, handOrient.controllers);
 check('hand-tracking fallback hands use the same thumbs-up roll', handGood(handOrient.fallback.left) && handGood(handOrient.fallback.right), handOrient.fallback);
 check('hand avatar roll follows grip/wrist roll on both hands', handOrient.rolled.left.thumbGrip > 0.998 && handOrient.rolled.right.thumbGrip > 0.998 && handOrient.rolled.left.roll === Math.PI / 2 && handOrient.rolled.right.roll === -Math.PI / 2, handOrient.rolled);
+// hand tracking: joint poses drive the glove roll so thumbs-up and palm-down physical poses both match
+const handJoints = await ev(() => {
+  const { App, M4, V } = window.__emb;
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const probeJoint = (h) => {
+    const av = h.jointMat;
+    if (!av) return { joint: false };
+    const left = h.id === 'left', thumbX = left ? 1 : -1;
+    const outward = left ? [-1, 0, 0] : [1, 0, 0], inward = left ? [1, 0, 0] : [-1, 0, 0];
+    const thumb = M4.dir(av, [thumbX, 0, 0]), back = M4.dir(av, [0, 1, 0]), fingers = M4.dir(av, [0, 0, -1]);
+    return {
+      joint: true,
+      thumbUp: +dot(thumb, [0, 1, 0]).toFixed(4),
+      thumbIn: +dot(thumb, inward).toFixed(4),
+      backOut: +dot(back, outward).toFixed(4),
+      backUp: +dot(back, [0, 1, 0]).toFixed(4),
+      fingerFwd: +dot(fingers, [0, 0, -1]).toFixed(4),
+      originErr: +V.dist(M4.pos(av), h.pos).toFixed(5),
+    };
+  };
+  const setJoints = (mode) => {
+    X.jointPts = {};
+    for (const [pre, left] of [['jl', true], ['jr', false]]) {
+      const bx = left ? -0.18 : 0.18;
+      const wrist = [bx, 1.3, -0.72], mid = [bx, 1.3, -0.83];
+      const T = mode === 'palmDown' ? (left ? [1, 0, 0] : [-1, 0, 0]) : [0, 1, 0];
+      X.jointPts[pre + '-wrist'] = wrist;
+      X.jointPts[pre + '-middle-finger-phalanx-proximal'] = mid;
+      X.jointPts[pre + '-index-finger-phalanx-proximal'] = [mid[0] + T[0] * 0.035, mid[1] + T[1] * 0.035, mid[2] + T[2] * 0.035];
+      X.jointPts[pre + '-pinky-finger-phalanx-proximal'] = [mid[0] - T[0] * 0.035, mid[1] - T[1] * 0.035, mid[2] - T[2] * 0.035];
+    }
+  };
+  const poseBoth = (mode) => {
+    setJoints(mode);
+    X.src.hand = { get(name) { return { tag: 'jr-' + name }; } };
+    X.srcL.hand = { get(name) { return { tag: 'jl-' + name }; } };
+    X.use('both');
+    App.rig.pos = [4.6, 0, -2.6]; App.rig.yaw = 0;
+    X.aim([4.6, 1.3, -3.4], [4.6, 1.3, -4.4]); X.gMat = X.tMat;
+    X.aimL([4.6, 1.15, -3.4], [4.6, 1.15, -4.4]); X.gMatL = X.tMatL;
+    App.hands[0].flt = null; App.hands[1].flt = null; X.shot(3);
+    const out = { right: probeJoint(App.hands[1]), left: probeJoint(App.hands[0]) };
+    for (const h of App.hands) out[h.id].overrideDiff = +dot(M4.dir(h.jointMat, [0, 1, 0]), M4.dir(handAvatarMatrix(h), [0, 1, 0])).toFixed(3);
+    return out;
+  };
+  const thumbsUp = poseBoth('thumbsUp'), palmDown = poseBoth('palmDown');
+  delete X.src.hand; delete X.srcL.hand; X.jointPts = {};
+  App.hands[0].flt = null; App.hands[1].flt = null; X.shot(1);
+  return { thumbsUp, palmDown, cleared: App.hands[0].jointMat === null && App.hands[1].jointMat === null };
+});
+log('hand tracking joint orientation', handJoints);
+const jointUp = (o) => o.joint && o.thumbUp === 1 && o.backOut === 1 && o.fingerFwd === 1 && o.originErr === 0;
+const jointDown = (o) => o.joint && o.backUp === 1 && o.thumbIn === 1 && o.fingerFwd === 1 && o.originErr === 0 && o.overrideDiff === 0;
+check('hand tracking joints render thumbs-up hands that match real hand roll', jointUp(handJoints.thumbsUp.left) && jointUp(handJoints.thumbsUp.right), handJoints.thumbsUp);
+check('hand tracking follows palm roll instead of a fixed roll', jointDown(handJoints.palmDown.left) && jointDown(handJoints.palmDown.right), handJoints.palmDown);
+check('hand avatar falls back to aim roll when joint data is absent', handJoints.cleared, handJoints.cleared);
 const gloveOut = await ev(() => ({
   leather: GLOVE_LEATHER, skin: GLOVE_SKIN, mesh: GLOVE_MESH, velcro: GLOVE_VELCRO, accentGone: typeof XR_ACCENT === 'undefined',
 }));

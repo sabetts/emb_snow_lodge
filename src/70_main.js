@@ -18,7 +18,7 @@ function boot() {
   App.rig = { pos: L.spawn.slice(), yaw: L.spawnYaw, pitch: 0, y: 0 };
   App.rig.pos[1] = 0;
   const mkHand = (id) => ({
-    id, active: false, held: null, hover: null, prevGrab: false, stickX: 0, stickY: 0, mat: M4.create(), pos: [0, 0, 0], rayO: [0, 0, 0], rayD: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0],
+    id, active: false, held: null, hover: null, prevGrab: false, stickX: 0, stickY: 0, mat: M4.create(), jointMat: null, pos: [0, 0, 0], rayO: [0, 0, 0], rayD: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0],
     heldMode: null, grabBtn: null, tether: false, grabOff: [0, 0, 0], laserOn: false, laserIdle: 0, grabDist: 0, spin: 0, grabYaw: 0, joyX: 0, joyY: 0, flt: null,
     btnTrig: false, btnSq: false, prevTrig: false, prevSq: false, raise: 0, _seen: false, grace: 0, _stale: false,
     viewLock: false, viewBasis: null, viewP0: null, viewModel: null, tip: false, prevTip: false,
@@ -28,7 +28,7 @@ function boot() {
   Game.onRespawn = () => {
     App.rig.pos = L.spawn.slice(); App.rig.pos[1] = 0; App.rig.yaw = L.spawnYaw; App.rig.pitch = 0;
     App.keys = {}; App.mouseR = false; App.mouseL = false; App.sprint = false; App.lastFwdTap = 0; App.lastFwdKey = ''; App.xr.turnCd = 0.4;
-    for (const h of App.hands) { h.flt = null; h.laserOn = false; h.laserIdle = 0; h.joyX = 0; h.joyY = 0; h.btnTrig = false; h.btnSq = false; h.prevTrig = false; h.prevSq = false; h.tether = false; h.viewLock = false; h.viewBasis = null; h.viewP0 = null; h.viewModel = null; h.tip = false; h.prevTip = false; }
+    for (const h of App.hands) { h.flt = null; h.jointMat = null; h.laserOn = false; h.laserIdle = 0; h.joyX = 0; h.joyY = 0; h.btnTrig = false; h.btnSq = false; h.prevTrig = false; h.prevSq = false; h.tether = false; h.viewLock = false; h.viewBasis = null; h.viewP0 = null; h.viewModel = null; h.tip = false; h.prevTip = false; }
   };
   App.view = { eye: [0, 1.66, 3.2], fwd: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0] };
 
@@ -373,6 +373,32 @@ function handAvatarMatrix(h) {
   const roll = h && h.id === 'left' ? HAND_AVATAR_ROLL.left : HAND_AVATAR_ROLL.right;
   return M4.mul(h.mat, M4.rotZ(roll));
 }
+// tracked hands carry full joint poses: build the glove basis from wrist/knuckle positions so it matches the real hand's roll
+function handJointAvatar(frame, src, refSpace, rigM, origin, id) {
+  const hand = src && src.hand;
+  if (!hand || !frame || typeof frame.getJointPose !== 'function' || typeof hand.get !== 'function') return null;
+  const at = (name) => {
+    try {
+      const j = hand.get(name);
+      if (!j) return null;
+      const p = frame.getJointPose(j, refSpace);
+      return p && p.transform && p.transform.matrix ? M4.pos(M4.mul(rigM, p.transform.matrix)) : null;
+    } catch (e) { return null; }
+  };
+  const wrist = at('wrist'), mid = at('middle-finger-phalanx-proximal');
+  const index = at('index-finger-phalanx-proximal'), pinky = at('pinky-finger-phalanx-proximal');
+  if (!wrist || !mid || !index || !pinky) return null;
+  let fwd = V.sub(mid, wrist);
+  if (V.len(fwd) < 0.02) return null;
+  fwd = V.norm(fwd);
+  let thumbSide = V.sub(index, pinky);
+  thumbSide = V.sub(thumbSide, V.scale(fwd, V.dot(thumbSide, fwd)));
+  if (V.len(thumbSide) < 0.015) return null;
+  thumbSide = V.norm(thumbSide);
+  const x = id === 'left' ? thumbSide : V.scale(thumbSide, -1);
+  const z = V.scale(fwd, -1), y = V.norm(V.cross(z, x));
+  return M4.basis(x[0], x[1], x[2], y[0], y[1], y[2], z[0], z[1], z[2], origin[0], origin[1], origin[2]);
+}
 // XR movement substep: try slideMove first, then gently deflect around a blocking circle/box instead of dead-stopping
 function xrMoveStep(p, dx, dz, r) {
   const ox = p[0], oz = p[2], want = Math.hypot(dx, dz);
@@ -419,6 +445,8 @@ function stepXR(frame, pose, dt) {
       h.pos = [h.rayO[0] + d[0] * 0.08, h.rayO[1] + d[1] * 0.08, h.rayO[2] + d[2] * 0.08];
       h.mat = aimHandMatrix(h.pos, d, headUp, headUp, headRight);
     }
+    const jointMat = handJointAvatar(frame, src, xr.refSpace, rigM, h.pos, h.id);
+    if (jointMat) h.jointMat = jointMat; else if (!src.hand) h.jointMat = null;
     h.right = V.norm(M4.dir(h.mat, [1, 0, 0])); h.up = V.norm(M4.dir(h.mat, [0, 1, 0]));
     const pad = src.gamepad;
     let trig = false, sq = false, sx = 0, sy = 0;
@@ -533,6 +561,7 @@ function stepXR(frame, pose, dt) {
       h.rayO[0] += mdx; h.rayO[1] += mdy; h.rayO[2] += mdz;
       h.pos[0] += mdx; h.pos[1] += mdy; h.pos[2] += mdz;
       h.mat[12] += mdx; h.mat[13] += mdy; h.mat[14] += mdz;
+      if (h.jointMat) { h.jointMat[12] += mdx; h.jointMat[13] += mdy; h.jointMat[14] += mdz; }
       if (h.flt) { h.flt.o[0] += mdx; h.flt.o[1] += mdy; h.flt.o[2] += mdz; }
     }
   }
@@ -559,7 +588,7 @@ function stepXR(frame, pose, dt) {
       for (const h of hands) {
         if (!h.active) continue;
         h.rayO = rotP(h.rayO); h.rayD = rotD(h.rayD); h.flt = null;
-        if (h.mat) { h.mat = M4.mul(Rrot, h.mat); h.pos = M4.pos(h.mat); h.right = V.norm(M4.dir(h.mat, [1, 0, 0])); h.up = V.norm(M4.dir(h.mat, [0, 1, 0])); }
+        if (h.mat) { h.mat = M4.mul(Rrot, h.mat); if (h.jointMat) h.jointMat = M4.mul(Rrot, h.jointMat); h.pos = M4.pos(h.mat); h.right = V.norm(M4.dir(h.mat, [1, 0, 0])); h.up = V.norm(M4.dir(h.mat, [0, 1, 0])); }
       }
     }
     xr.turnCd = 0.2;
@@ -684,7 +713,7 @@ function renderEye(viewProj, eye, camRight, camUp, camFwd) {
     if (!h.xr || !h.active) continue;
     const hm = Game.handMeshes && Game.handMeshes[h.id];
     if (!hm) continue;
-    R.drawMesh(hm, handAvatarMatrix(h), { emissive: XR_HAND_EMISSIVE });
+    R.drawMesh(hm, h.jointMat || handAvatarMatrix(h), { emissive: XR_HAND_EMISSIVE });
   }
   // XR lasers + reticles only; desktop just uses the DOM crosshair dot
   const alive = Game.death.state === 'alive';
